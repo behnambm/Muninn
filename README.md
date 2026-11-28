@@ -52,4 +52,8 @@ This runs platform tests, the cross-language Kotlin↔Swift protocol test, and v
 
 - The Bluetooth wire protocol and SMS envelope are specified in [protocol/bluetooth-test.md](protocol/bluetooth-test.md); the full product design is in [SPEC.md](SPEC.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 - Authentication is an HMAC challenge-response plus explicit Mac approval. The GATT link is **not** encrypted (Android↔macOS OS pairing proved unreliable), and message content is **not** encrypted at rest yet — before wide use, add payload encryption and a reviewed transport security design.
-- Android requests only `RECEIVE_SMS` (to receive new SMS) plus Bluetooth permissions — no `READ_SMS`, no location, no internet. The phone must remain the default SMS app; rejected or withheld messages stay in the phone's own Messages app untouched.
+- Android requests only `RECEIVE_SMS` (to receive new SMS) plus Bluetooth permissions — no `READ_SMS`, no location, no internet. Muninn does not need to be the default SMS app; rejected or withheld messages stay in the phone's own Messages app untouched.
+
+## License
+
+Muninn is distributed under the [PolyForm Noncommercial License 1.0.0](LICENSE).

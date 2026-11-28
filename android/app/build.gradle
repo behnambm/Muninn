@@ -2,6 +2,12 @@ plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
 }
+def muninnSigningStore = System.getenv('MUNINN_RELEASE_KEYSTORE')
+if (muninnSigningStore) {
+    ['MUNINN_RELEASE_STORE_PASSWORD', 'MUNINN_RELEASE_KEY_ALIAS', 'MUNINN_RELEASE_KEY_PASSWORD'].each {
+        if (!System.getenv(it)) throw new GradleException("${it} is required when MUNINN_RELEASE_KEYSTORE is set")
+    }
+}
 android {
     namespace 'com.muninn'
     compileSdk 36
@@ -17,6 +23,21 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        muninnRelease {
+            if (muninnSigningStore) {
+                storeFile file(muninnSigningStore)
+                storePassword System.getenv('MUNINN_RELEASE_STORE_PASSWORD')
+                keyAlias System.getenv('MUNINN_RELEASE_KEY_ALIAS')
+                keyPassword System.getenv('MUNINN_RELEASE_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (muninnSigningStore) signingConfig signingConfigs.muninnRelease
+        }
     }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
