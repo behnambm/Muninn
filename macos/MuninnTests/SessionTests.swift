@@ -1,0 +1,133 @@
+import Foundation
+
+private final class Store: PairStore {
+    var record: PairRecord?; var fail = false
+    func load() throws -> PairRecord? { if fail { throw CocoaError(.fileReadNoPermission) }; return record }
+    func save(_ record: PairRecord) throws { if fail { throw CocoaError(.fileWriteNoPermission) }; self.record = record }
+    var ignoreDelete = false
+    func revoke() throws { if fail { throw CocoaError(.fileWriteNoPermission) }; if !ignoreDelete { record = nil } }
+}
+private final class Sink: TestNotificationSink { var calls = 0; func showTest() { calls += 1 } }
+@main struct SessionTests {
+    static func main() {
+        var checks = 0
+        func check(_ condition: @autoclosure () -> Bool, _ message: String, line: Int = #line) {
+            if !condition() { fatalError("line \(line): \(message)") }; checks += 1
+        }
+        let a = UUID(), b = UUID(), store = Store(), sink = Sink(), s = Session(store: store, notifications: sink)
+        let secret = String(repeating: "ab", count: 16), record = "PAIR " + secret + " " + Data("Google Pixel 8".utf8).base64EncodedString()
+        var replies: [(UUID, String)] = []; s.send = { replies.append(($0, $1)) }
+        func reply(_ peer: UUID, _ value: String) -> Bool { replies.last?.0 == peer && replies.last?.1 == value }
+        s.handle("TEST", from: a); check(reply(a, "DENY") && sink.calls == 0, "unauthenticated TEST")
+        s.handle(record, from: a); let first = s.prompt!; check(first.model == "Google Pixel 8" && first.central == a, "prompt identity")
+        s.handle(record, from: b); check(reply(b, "BUSY"), "second central during approval")
+        s.handle("TEST", from: a); check(reply(a, "DENY") && sink.calls == 0, "test while pending")
+        s.disconnected(a); s.answer(first.id, accept: true); check(store.record == nil && s.active == nil, "stale approval ignored")
+        s.handle(record, from: b); s.answer(s.prompt!.id, accept: false); check(reply(b, "DENY") && store.record == nil, "decline")
+        s.handle(record, from: a); s.answer(s.prompt!.id, accept: true); check(reply(a, "OK") && store.record?.secret == secret, "approval persists")
+        s.handle("TEST", from: a); check(reply(a, "DENY") && sink.calls == 0, "cannot test while OK is queued")
+        let firstTicket = s.pendingOKID(for: a)!; s.sentOK(to: b, ticket: firstTicket); check(s.active == nil, "another peer cannot complete approval"); s.sentOK(to: a, ticket: firstTicket)
+        s.handle("TEST", from: b); check(reply(b, "BUSY") && sink.calls == 0, "other central cannot send TEST")
+        s.handle("TEST", from: a); check(reply(a, "RECEIVED") && sink.calls == 1, "active TEST")
+        s.reset(); s.handle("TEST", from: a); check(reply(a, "DENY"), "power loss clears authentication")
+        let restarted = Session(store: store, notifications: sink); restarted.send = { replies.append(($0, $1)) }
+        restarted.handle(record.replacingOccurrences(of: "ab", with: "aa"), from: b); check(reply(b, "DENY") && restarted.prompt == nil, "different credential rejected")
+        restarted.handle(record, from: b); check(reply(b, "DENY") && restarted.active == nil && restarted.prompt == nil, "legacy raw-token reconnect is not allowed")
+        restarted.revoke(); check(store.record == nil && restarted.active == nil, "revoke removes credential and active session")
+        store.fail = true; let locked = Session(store: store, notifications: sink); locked.send = { replies.append(($0, $1)) }; locked.handle(record, from: a); check(locked.storageError && locked.prompt == nil && reply(a, "DENY"), "locked storage fails closed")
+        for bad in [record.uppercased(), "PAIR abc QQ==", "PAIR \(secret) Cg==", "PAIR \(secret) !!!!", "PAIR \(secret) /w==", "PAIR \(secret) QQ== extra"] { check(Session.parsePair(bad) == nil, "reject malformed pairing") }
+        var input = RecordBuffer(), lines: [String?] = []; let wire = Data((record + "\nTEST\n").utf8)
+        for i in stride(from: 0, to: wire.count, by: 20) { input.append(wire[i..<min(i+20, wire.count)]) { lines.append($0) } }
+        check(lines == [record, "TEST"], "fragments reassemble and delimit records")
+        input.append(Data((String(repeating: "A", count: 20000) + "TEST\nTEST\n").utf8)) { lines.append($0) }; check(Array(lines.suffix(2)) == [nil, "TEST"], "oversized line discarded, parser recovers")
+        input.append(Data([0xff, 10])) { lines.append($0) }; check(lines.last! == nil, "non-ASCII input rejected")
+        // Independent Python hmac vectors; guard raw-key decoding, UTF-8, role and truncation.
+        let key = Data(repeating: 0xab, count: 16), android = String(repeating: "12", count: 16), mac = String(repeating: "34", count: 16)
+        check(ResumeProof.tag(.client, android, mac, key: key) == "d20e0a80cd164cc2cfa14d4ca72d7081c5edd1700173a2bc35be160fa969efbc", "client vector")
+        check(ResumeProof.tag(.server, android, mac, key: key) == "0f0fa4a8866a1dc7c616b581122a56c6236d5c5968defdd87134b87b35a58427", "server vector")
+        check(ResumeProof.hex(ResumeProof.hint(key: key, nonce: Data(1...8))) == "0101020304050607080fd82576ea7ee8c5", "discovery hint vector")
+        let durable = Store(); var t = 0.0; let secure = Session(store: durable, notifications: sink, clock: { t })
+        secure.send = { replies.append(($0, $1)) }; let c = UUID()
+        secure.handle("PROBE " + android, from: a); check(reply(a, "UNPAIRED") && secure.prompt == nil, "unknown Mac never prompts on probe")
+        check(secure.discoveryHint() == Data([0]), "unpaired hint"); check(locked.discoveryHint() == nil, "inaccessible storage fails closed")
+        secure.handle(record, from: a); let expired = secure.prompt!.id; t += 60; secure.answer(expired, accept: true)
+        check(secure.prompt == nil && durable.record == nil && reply(a, "DENY"), "prompt lease")
+        secure.handle(record, from: b); secure.answer(secure.prompt!.id, accept: true); let lateTicket = secure.pendingOKID(for: b)!
+        t += Session.handshakeLifetime; secure.sentOK(to: b, ticket: lateTicket); check(secure.active == nil, "pending OK expired")
+        check(secure.discoveryHint()?.count == 17 && secure.discoveryHint() != secure.discoveryHint(), "hint nonce fresh per read")
+        func challenge(_ peer: UUID) -> (mac: String, server: String, client: String) {
+            secure.handle("PROBE " + android, from: peer); let parts = replies.last!.1.split(separator: " ").map(String.init)
+            check(parts.count == 3 && parts[0] == "CHALLENGE" && parts[1].count == 32, "nonce format")
+            check(parts[2] == ResumeProof.tag(.server, android, parts[1], key: key), "server proof")
+            return (parts[1], parts[2], "RESUME " + ResumeProof.tag(.client, android, parts[1], key: key))
+        }
+        secure.handle("PROBE " + android.uppercased() + "G", from: a); check(reply(a,"DENY"), "invalid probe")
+        let firstProof = challenge(a); secure.handle("RESUME " + firstProof.server, from: a); check(reply(a,"DENY"), "reject reflected server proof")
+        secure.handle(firstProof.client, from: a); check(reply(a,"DENY"), "failed attempt consumes nonce")
+        let old = challenge(a), latest = challenge(a); check(old.mac != latest.mac, "fresh server nonce")
+        secure.handle(old.client, from: a); check(reply(a,"DENY"), "reprobe replaces nonce")
+        let timed = challenge(a); t += Session.handshakeLifetime; secure.handle(timed.client, from: a); check(reply(a,"DENY"), "challenge expiry")
+        let fromA = challenge(a); secure.handle(fromA.client, from: b); check(reply(b,"DENY"), "proof bound to peer")
+        secure.handle(fromA.client, from: a); let ticketA = secure.pendingOKID(for: a)!; check(reply(a,"OK") && secure.active == nil, "proof does not authenticate before delivered OK")
+        secure.handle("PING", from: a); check(reply(a,"DENY"), "unauthenticated heartbeat")
+        secure.sentOK(to: a, ticket: ticketA); secure.handle("PING", from: a); check(reply(a,"PONG") && sink.calls == 1, "heartbeat does not notify")
+        let probeB = challenge(b); check(secure.active == a && secure.prompt == nil, "stranger probe never evicts live session or prompts")
+        secure.handle(probeB.client, from: b); let ticketB = secure.pendingOKID(for: b)!; secure.sentOK(to: a, ticket: ticketA)
+        check(secure.active == nil, "stale OK cannot revive previous owner"); secure.disconnected(a); secure.sentOK(to: b, ticket: ticketB)
+        check(secure.active == b, "valid reconnect takes over despite missed unsubscribe"); secure.handle(probeB.client, from: c); check(reply(c,"DENY"), "no replay")
+        t += 100; secure.handle("PING", from: b); t += 100; secure.expire(); check(secure.active == b, "heartbeat renews lease")
+        t += 20; secure.handle("TEST", from: b); check(reply(b,"EXPIRED") && secure.active == nil && secure.paired != nil, "expired link cannot deliver; pairing survives")
+        let interrupted = challenge(c); secure.disconnected(c); secure.handle(interrupted.client, from: c); check(reply(c,"DENY"), "unsubscribe removes challenge")
+        let duringSleep = challenge(a); secure.reset(); secure.handle(duringSleep.client, from: a); check(reply(a,"DENY"), "reset removes challenge")
+        var ids: [UUID] = []; for _ in 0..<8 { let peer = UUID(); ids.append(peer); _ = challenge(peer) }
+        secure.handle("PROBE " + android, from: c); check(reply(c,"BUSY"), "bounded competing proof state")
+        t += Session.handshakeLifetime; _ = challenge(c); check(secure.prompt == nil, "expired candidate slots recovered")
+        secure.revoke(); check(secure.discoveryHint() == Data([0]), "revocation clears discovery hint and proofs")
+
+        let local = Store(), guardFlag = MemoryPruneGuard()
+        let offline = Session(store: local, notifications: sink, pruneGuard: guardFlag)
+        check(offline.revoke() && offline.revoke(), "offline prune of already unpaired Mac is idempotent")
+        offline.handle(record, from: a); let stalePrompt = offline.prompt!.id
+        check(offline.revoke(), "prune before approval without a saved credential")
+        offline.answer(stalePrompt, accept: true); check(local.record == nil && offline.prompt == nil, "late UI approval cannot restore trust")
+        offline.handle(record, from: a); offline.answer(offline.prompt!.id, accept: true)
+        let queuedOK = offline.pendingOKID(for: a)!, previous = local.record
+        local.fail = true
+        check(!offline.revoke() && offline.prunePending && guardFlag.pending && offline.storageError, "locked Keychain deletion is not success")
+        offline.sentOK(to: a, ticket: queuedOK); check(offline.active == nil && offline.paired == nil && offline.discoveryHint() == nil, "stale completion after failed deletion is inert")
+        local.fail = false; offline.reloadPairing(); check(offline.storageError && local.record == previous, "normal reload cannot resurrect pending deletion")
+        let relaunched = Session(store: local, notifications: sink, pruneGuard: guardFlag); relaunched.send = { replies.append(($0,$1)) }
+        relaunched.handle("PROBE " + android, from: a); check(reply(a,"DENY") && relaunched.discoveryHint() == nil, "failed prune remains closed after restart")
+        local.ignoreDelete = true; check(!relaunched.revoke() && guardFlag.pending, "successful return without actual deletion is detected")
+        local.ignoreDelete = false; check(relaunched.revoke() && !guardFlag.pending && local.record == nil && !relaunched.storageError, "explicit retry verifies deletion and unblocks receiver")
+        relaunched.handle("PROBE " + android, from: a); check(reply(a,"UNPAIRED"), "previous phone has no trust after prune")
+        check(sink.calls == 1, "pruning retains notification sink state")
+
+        var fifo = NotificationFIFO(), sent = Data(), completions: [UUID] = [], calls = 0
+        let long = "CHALLENGE " + mac + " " + firstProof.server
+        check(fifo.enqueue(peer: a, record: long, ticket: nil, mtu: 244), "long notify enqueued")
+        check(fifo.count == 6, "challenge is six chunks, no MTU assumption")
+        check(fifo.enqueue(peer: a, record: "OK", ticket: ticketA, mtu: 1), "small MTU fragmented approval")
+        fifo.drain(isCurrent: { _ in true }, send: { chunk in
+            calls += 1; guard calls < 4 else { return false }; check(chunk.data.count <= 20,"chunk limit"); sent.append(chunk.data); return true
+        }, completed: { _, t in completions.append(t) }); check(fifo.count == 6 && completions.isEmpty, "backpressure retains exact unsent chunk")
+        fifo.drain(isCurrent: { _ in true }, send: { chunk in sent.append(chunk.data); return true }, completed: { _, t in completions.append(t) })
+        check(String(decoding: sent, as: UTF8.self) == long + "\nOK\n" && completions == [ticketA], "all fragments in order, final OK exactly once")
+        _ = fifo.enqueue(peer: a, record: "OK", ticket: ticketA, mtu: 20); _ = fifo.enqueue(peer: b, record: "OK", ticket: ticketB, mtu: 20)
+        var delivered: [UUID] = []; fifo.drain(isCurrent: { $0.ticket == ticketB }, send: { delivered.append($0.peer); return true }, completed: { _, t in completions.append(t) })
+        check(delivered == [b] && completions == [ticketA,ticketB], "stale ticket never handed to Bluetooth")
+        for _ in 0..<128 { _ = fifo.enqueue(peer: a, record: "PONG", ticket: nil, mtu: 20) }
+        check(!fifo.canReply(toLines: 1) && !fifo.enqueue(peer: b, record: long, ticket: nil, mtu: 20), "bounded queue never accepts partial oversize enqueue")
+        fifo.clear(a); check(fifo.count == 0, "unsubscribe purges peer queue")
+        var table = SubscriptionTable<NSObject>(); let link1 = table.replace(a, NSObject())!, link2 = table.replace(a, NSObject())!
+        check(link1.fresh != link2.fresh && link2.retired == link1.fresh, "fresh session for duplicate radio identity")
+        check(table.remove(a, matching: link1.fresh) == nil && table.link(id: link2.fresh) != nil, "delayed disconnect cannot remove newer generation")
+        for _ in 0..<7 { _ = table.replace(UUID(), NSObject()) }; check(table.replace(b, NSObject()) == nil, "subscription cap")
+        var recovery = RecoveryBackoff(); check((0..<8).map { _ in recovery.next() } == [1,2,4,8,16,30,30,30], "bounded radio retries")
+        recovery.clear(); check(recovery.next() == 1, "manual/stable link resets retry delay")
+        var radio = RadioGeneration(); let watchdog = radio.id; radio.invalidate(); check(!radio.accepts(watchdog), "old install timeout cannot reset new manager")
+        let retry = radio.id; radio.sleep(); check(!radio.accepts(retry) && !radio.accepts(radio.id), "sleep cancels outstanding retry")
+        radio.wake(); check(radio.accepts(radio.id) && !radio.accepts(retry), "wake creates fresh epoch")
+        print("PASS: \(checks) macOS authentication, discovery, framing and radio lifecycle checks")
+    }
+}

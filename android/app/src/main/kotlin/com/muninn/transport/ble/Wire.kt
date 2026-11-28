@@ -1,0 +1,163 @@
+package com.muninn.transport.ble
+
+import java.security.SecureRandom
+import java.util.Base64
+import java.security.MessageDigest
+import javax.crypto.Mac as Hmac
+import javax.crypto.spec.SecretKeySpec
+
+internal data class SmsPayload(
+    val id: String,
+    val sender: String,
+    val body: String,
+    val receivedAt: Long,
+    val isOtp: Boolean,
+    val otpCode: String?
+)
+
+internal data class SmsReject(val id: String, val code: String)
+
+internal object Wire {
+    private val UUID_PART = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    private val ACK = Regex("ACK ($UUID_PART)")
+    private val REJECT = Regex("REJECT ($UUID_PART) (INVALID|VERSION|OVERSIZE)")
+
+    fun newToken(): String = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+    fun pair(token: String, phone: String): String {
+        require(token.matches(Regex("[0-9a-f]{32}")))
+        return "PAIR $token ${Base64.getEncoder().encodeToString(phone.toByteArray(Charsets.UTF_8))}"
+    }
+    fun chunks(line: String): List<ByteArray> {
+        require(line.isNotEmpty() && line.all { it.code in 32..126 })
+        return (line + "\n").toByteArray(Charsets.US_ASCII).asList().chunked(20).map { it.toByteArray() }
+    }
+
+    /**
+     * One SMS envelope as `SMS <base64-padded JSON>` (ASCII, chunkable by the existing Outbox).
+     * The JSON is built directly (not via org.json) so the encoder is also usable in offline JVM
+     * unit tests, where the Android `org.json` classes are stubbed.
+     */
+    fun sms(p: SmsPayload): String {
+        val sb = StringBuilder(64)
+        sb.append("{\"v\":1")
+        sb.append(",\"id\":\"").append(jsonEscape(p.id)).append('"')
+        sb.append(",\"sender\":\"").append(jsonEscape(p.sender)).append('"')
+        sb.append(",\"body\":\"").append(jsonEscape(p.body)).append('"')
+        sb.append(",\"received_at\":").append(p.receivedAt)
+        sb.append(",\"is_otp\":").append(p.isOtp)
+        sb.append(",\"otp_code\":").append(if (p.otpCode == null) "null" else "\"" + jsonEscape(p.otpCode) + "\"")
+        sb.append('}')
+        return "SMS " + Base64.getEncoder().encodeToString(sb.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun jsonEscape(s: String): String {
+        val out = StringBuilder(s.length)
+        for (c in s) when (c) {
+            '"' -> out.append("\\\"")
+            '\\' -> out.append("\\\\")
+            '\n' -> out.append("\\n")
+            '\r' -> out.append("\\r")
+            '\t' -> out.append("\\t")
+            '\b' -> out.append("\\b")
+            '\u000C' -> out.append("\\f")
+            else -> if (c < ' ') out.append("\\u%04x".format(c.code)) else out.append(c)
+        }
+        return out.toString()
+    }
+
+    fun parseAck(line: String): String? = ACK.matchEntire(line)?.groupValues?.get(1)
+
+    fun parseReject(line: String): SmsReject? = REJECT.matchEntire(line)?.let { SmsReject(it.groupValues[1], it.groupValues[2]) }
+}
+
+private val NONCE = Regex("[0-9a-f]{32}")
+private val CHALLENGE = Regex("CHALLENGE ([0-9a-f]{32}) ([0-9a-f]{64})")
+private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+private fun String.unhex() = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+private fun authenticate(token: String, text: String): ByteArray {
+    require(NONCE.matches(token))
+    return Hmac.getInstance("HmacSHA256").run {
+        init(SecretKeySpec(token.unhex(), "HmacSHA256")); doFinal(text.toByteArray(Charsets.UTF_8))
+    }
+}
+
+/** Read before touching the write/notify characteristics. A hint never authenticates a session. */
+internal object ResumeHint {
+    fun match(token: String, value: ByteArray): Boolean {
+        if (value.size != 17 || value.first() != 1.toByte()) return false
+        val tag = authenticate(token, "muninn-hint-v1|" + value.copyOfRange(1, 9).hex())
+        return MessageDigest.isEqual(tag.copyOf(8), value.copyOfRange(9, 17))
+    }
+}
+
+/** Per-link proof. Nothing returned by this object contains the stored token. */
+internal class ResumeHandshake(private val token: String, private val androidNonce: String = Wire.newToken()) {
+    private enum class Step { NEW, PROBED, PROVED, USED }
+    private var step = Step.NEW
+    init { require(NONCE.matches(token) && NONCE.matches(androidNonce)) }
+    fun probe(): String { check(step == Step.NEW); step = Step.PROBED; return "PROBE $androidNonce" }
+    fun respond(challenge: String): String? {
+        if (step != Step.PROBED) { step = Step.USED; return null }; step = Step.USED
+        val match = CHALLENGE.matchEntire(challenge) ?: return null
+        val (macNonce, supplied) = match.destructured
+        val suffix = "|$androidNonce|$macNonce"
+        if (!MessageDigest.isEqual(authenticate(token, "muninn-resume-v1|server$suffix"), supplied.unhex())) return null
+        step = Step.PROVED
+        return "RESUME " + authenticate(token, "muninn-resume-v1|client$suffix").hex()
+    }
+    fun accept(line: String): Boolean {
+        val ok = step == Step.PROVED && line == "OK"; step = Step.USED; return ok
+    }
+}
+
+/** Notifications can split any ASCII record, including immediately before LF. */
+internal class Lines {
+    private val partial = StringBuilder()
+    fun feed(chunk: ByteArray): List<String> = buildList {
+        require(chunk.size in 1..20)
+        for (b in chunk) when (val c = b.toInt()) {
+            10 -> { require(partial.isNotEmpty()); add(partial.toString()); partial.clear() }
+            in 32..126 -> { require(partial.length < 128); partial.append(c.toChar()) }
+            else -> throw IllegalArgumentException("Invalid record")
+        }
+    }
+}
+
+internal enum class Phase { PAIRING, READY, TESTING, CLOSED }
+internal enum class Reply { ACCEPTED, DENIED, BUSY, RECEIVED, INVALID }
+internal class Session {
+    var phase = Phase.PAIRING
+        private set
+    fun test(): Boolean {
+        if (phase != Phase.READY) return false
+        phase = Phase.TESTING
+        return true
+    }
+    fun reply(record: String): Reply {
+        val result = when {
+            phase == Phase.PAIRING && record == "OK" -> Reply.ACCEPTED
+            phase == Phase.PAIRING && record == "DENY" -> Reply.DENIED
+            phase == Phase.PAIRING && record == "BUSY" -> Reply.BUSY
+            phase == Phase.TESTING && record == "RECEIVED" -> Reply.RECEIVED
+            else -> Reply.INVALID
+        }
+        phase = if (result in setOf(Reply.ACCEPTED, Reply.RECEIVED)) Phase.READY else Phase.CLOSED
+        return result
+    }
+}
+
+/** Acknowledgement is the only operation that releases the next chunk. */
+internal class Outbox {
+    private val pending = ArrayDeque<ByteArray>()
+    val busy get() = pending.isNotEmpty()
+    private var early: String? = null
+    /** Android can deliver the peer's reply before the final onCharacteristicWrite callback. */
+    fun receive(record: String): String? {
+        if (!busy) return record
+        require(pending.size == 1 && early == null) { "Reply before final write or duplicate reply" }
+        early = record; return null
+    }
+    fun takeReply(): String? { check(!busy); return early.also { early = null } }
+    fun begin(line: String): ByteArray { check(!busy && early == null); pending.addAll(Wire.chunks(line)); return pending.first() }
+    fun acknowledge(): ByteArray? { check(busy); pending.removeFirst(); return pending.firstOrNull() }
+}

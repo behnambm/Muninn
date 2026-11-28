@@ -1,0 +1,21 @@
+# macOS metadata
+.DS_Store
+
+# Android and Gradle local state
+.gradle/
+.kotlin/
+.idea/
+local.properties
+build/
+*.iml
+*.jks
+*.keystore
+
+# Xcode and Swift local state
+DerivedData/
+xcuserdata/
+.build/
+*.xcuserstate
+
+# Local distributable artifacts
+/dist/
