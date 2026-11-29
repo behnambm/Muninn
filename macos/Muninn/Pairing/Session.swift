@@ -180,6 +180,17 @@ final class Session {
     private(set) var storageError = false
     var send: (UUID, String) -> Void = { _, _ in }
     var changed: () -> Void = {}
+    /// Called with `(sender, success)` when Android replies to a block request with BLOCKED/BLOCK_FAILED.
+    var blockResult: (String, Bool) -> Void = { _, _ in }
+
+    /// Ask the active Android peer to add an EXACT sender block rule. Returns false when there is
+    /// no authenticated session to carry the request.
+    func requestBlock(_ sender: String) -> Bool {
+        guard let peer = active, !sender.isEmpty else { return false }
+        send(peer, "BLOCK " + Data(sender.utf8).base64EncodedString())
+        trace("block.requested", peer, nil)
+        return true
+    }
 
     /// Encrypts an outgoing record once the session is authenticated; returns nil (caller sends
     /// plaintext) for the pre-auth OK/CHALLENGE and for any record sent before the key exists.
@@ -228,6 +239,7 @@ final class Session {
         guard let line = decryptIncoming(line, from: peer) else { return }
         if storageError { trace("session.storage_unavailable", peer, nil); send(peer, "DENY"); return }
         if line.hasPrefix("SMS ") { handleSms(line, from: peer); return }
+        if line.hasPrefix("BLOCKED ") || line.hasPrefix("BLOCK_FAILED ") { handleBlockResult(line, from: peer); return }
         if line.hasPrefix("PROBE ") {
             let raw = line.dropFirst(6)
             guard ResumeProof.bytes(raw, count: 16) != nil else { trace("resume.invalid_probe", peer, nil); challenges[peer] = nil; send(peer, "DENY"); return }
@@ -290,6 +302,14 @@ final class Session {
             send(peer, "REJECT \(id) INVALID")
         }
     }
+    private func handleBlockResult(_ line: String, from peer: UUID) {
+        guard active == peer else { send(peer, "DENY"); return }
+        let ok = line.hasPrefix("BLOCKED ")
+        guard let sender = Self.blockArgument(line, verb: ok ? "BLOCKED" : "BLOCK_FAILED"), !sender.isEmpty else {
+            trace("block.invalid", peer, nil); send(peer, "DENY"); return
+        }
+        blockResult(sender, ok)
+    }
     static func parsePair(_ line: String) -> PairRecord? {
         let parts = line.split(separator: " ", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "PAIR", parts[1].utf8.count == 32,
@@ -299,6 +319,11 @@ final class Session {
               !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               model.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .format && $0 != "\u{2028}" && $0 != "\u{2029}" }) else { return nil }
         return PairRecord(secret: String(parts[1]), model: model)
+    }
+    static func blockArgument(_ line: String, verb: String) -> String? {
+        guard line.hasPrefix(verb + " ") else { return nil }
+        let b64 = String(line.dropFirst(verb.count + 1))
+        return String(data: Data(base64Encoded: b64) ?? Data(), encoding: .utf8)
     }
     func answer(_ id: UUID, accept: Bool) {
         expire(); guard let prompt, prompt.id == id, let candidate else { return }

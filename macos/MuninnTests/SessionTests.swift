@@ -143,6 +143,21 @@ private final class Sink: TestNotificationSink { var calls = 0; func showTest() 
         var radio = RadioGeneration(); let watchdog = radio.id; radio.invalidate(); check(!radio.accepts(watchdog), "old install timeout cannot reset new manager")
         let retry = radio.id; radio.sleep(); check(!radio.accepts(retry) && !radio.accepts(radio.id), "sleep cancels outstanding retry")
         radio.wake(); check(radio.accepts(radio.id) && !radio.accepts(retry), "wake creates fresh epoch")
+        // Block request: Mac -> Android BLOCK <b64-sender>, Android -> BLOCKED / BLOCK_FAILED.
+        let blockSession = Session(store: Store(), notifications: sink)
+        var blockReplies: [(UUID, String)] = []; blockSession.send = { blockReplies.append(($0, $1)) }
+        var blockResults: [(String, Bool)] = []; blockSession.blockResult = { blockResults.append(($0, $1)) }
+        check(blockSession.requestBlock("09120000000") == false && blockReplies.isEmpty, "block requires an active session")
+        blockSession.handle(record, from: a); blockSession.answer(blockSession.prompt!.id, accept: true)
+        blockSession.sentOK(to: a, ticket: blockSession.pendingOKID(for: a)!)
+        check(blockSession.requestBlock("09120000000") == true, "block request sent when active")
+        check(blockReplies.last?.1.hasPrefix("BLOCK ") == true, "BLOCK record emitted")
+        let senderB64 = String(blockReplies.last!.1.dropFirst(6))
+        check(String(data: Data(base64Encoded: senderB64) ?? Data(), encoding: .utf8) == "09120000000", "block sender is base64 UTF-8")
+        blockSession.handle("BLOCKED \(senderB64)", from: a)
+        check(blockResults.last?.0 == "09120000000" && blockResults.last?.1 == true, "BLOCKED invokes blockResult success")
+        blockSession.handle("BLOCK_FAILED \(senderB64)", from: a)
+        check(blockResults.last?.0 == "09120000000" && blockResults.last?.1 == false, "BLOCK_FAILED invokes blockResult failure")
         print("PASS: \(checks) macOS authentication, discovery, framing and radio lifecycle checks")
     }
 }

@@ -70,6 +70,27 @@ internal object Wire {
     fun parseAck(line: String): String? = ACK.matchEntire(line)?.groupValues?.get(1)
 
     fun parseReject(line: String): SmsReject? = REJECT.matchEntire(line)?.let { SmsReject(it.groupValues[1], it.groupValues[2]) }
+
+    /** `BLOCK <b64-sender>` — Mac asks Android to add an EXACT sender block rule. */
+    fun block(sender: String): String = blockCommand("BLOCK", sender)
+
+    /** `BLOCKED <b64-sender>` — Android confirms the sender was (already) blocked. */
+    fun blocked(sender: String): String = blockCommand("BLOCKED", sender)
+
+    /** `BLOCK_FAILED <b64-sender>` — Android could not add the block rule. */
+    fun blockFailed(sender: String): String = blockCommand("BLOCK_FAILED", sender)
+
+    fun parseBlock(line: String): String? = parseBlockCommand(line, "BLOCK")
+    fun parseBlocked(line: String): String? = parseBlockCommand(line, "BLOCKED")
+    fun parseBlockFailed(line: String): String? = parseBlockCommand(line, "BLOCK_FAILED")
+
+    private fun blockCommand(verb: String, sender: String): String =
+        "$verb " + Base64.getEncoder().encodeToString(sender.toByteArray(Charsets.UTF_8))
+
+    private fun parseBlockCommand(line: String, verb: String): String? {
+        if (!line.startsWith("$verb ")) return null
+        return try { String(Base64.getDecoder().decode(line.substring(verb.length + 1)), Charsets.UTF_8) } catch (_: Exception) { null }
+    }
 }
 
 private val NONCE = Regex("[0-9a-f]{32}")

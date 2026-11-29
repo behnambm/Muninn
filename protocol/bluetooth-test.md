@@ -29,6 +29,9 @@ For control frames, subscribe to TX, serialize acknowledged writes on RX, chunk 
 | Android → Mac | `SMS <b64>` | Deliver one SMS. `b64` is standard base64 (with padding) of the UTF-8 JSON envelope below. |
 | Mac → Android | `ACK <uuid>` | The message id is durably persisted (or was a deduplicated retransmission). Android may then clear that row's body/OTP. |
 | Mac → Android | `REJECT <uuid> <code>` | Permanent failure; `code` is `INVALID`, `VERSION` or `OVERSIZE`. Android must not retry this id indefinitely. |
+| Mac → Android | `BLOCK <b64>` | Ask Android to add an `EXACT` sender block rule. `b64` is standard base64 of the UTF-8 sender (phone number, short code, or alphanumeric ID). |
+| Android → Mac | `BLOCKED <b64>` | The sender was blocked (or was already blocked — idempotent). |
+| Android → Mac | `BLOCK_FAILED <b64>` | Android could not add the block rule (blank sender or storage failure). |
 
 Both proofs are full 32-byte HMAC-SHA256 results encoded as 64 lowercase hex digits. Key material is **decoded raw bytes**, not its ASCII hex rendering. The authenticated input is exactly `muninn-resume-v1|<role>|<a>|<m>` as UTF-8 with role `server` or `client` and no trailing newline. Use a timing-safe comparison. Challenges are per link and single use; after disconnect start over with new nonces. Old `OK` callbacks must not approve a replacement link. Do not log keys, proofs or challenge material. See the [public known-answer vector](test-vectors/resume-v1.properties).
 
@@ -51,6 +54,10 @@ The decoded `SMS` payload is UTF-8 JSON:
 | `otp_code` | string or null | Extracted code when classified as OTP. |
 
 Mac validates `v`, a well-formed UUID id, present non-empty sender/body, a body ≤ 8000 UTF-8 code points, and `received_at` within a sane window. New ids are inserted transactionally then acknowledged with `ACK id`; a duplicate id is acknowledged without a second history row or notification. Validation failures are answered with `REJECT id <code>`. Delivery remains at-least-once with idempotent persistence on the Mac.
+
+## Block a sender
+
+The Mac Messages list has a per-message **Block** action. It sends `BLOCK <b64-sender>` to Android, which adds an `EXACT` sender `BLOCK` rule (idempotent — re-blocking an already-blocked sender still answers `BLOCKED`), then confirms with `BLOCKED <b64-sender>` or reports `BLOCK_FAILED <b64-sender>`. The rule appears in the Android **Filters → Blocked numbers** list, where it is removed to unblock. No message content is included in the request — only the sender.
 
 ## Encrypted session (0.4)
 

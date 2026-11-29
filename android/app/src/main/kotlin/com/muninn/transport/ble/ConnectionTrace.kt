@@ -57,7 +57,7 @@ internal enum class Symbol {
     FAILED_TO_ESTABLISH, ALREADY_STARTED, REGISTRATION_FAILED, INTERNAL_ERROR, UNSUPPORTED, NO_RESOURCES, TOO_FREQUENT,
     BLUETOOTH_NOT_ENABLED, NOT_BONDED, NOT_CONNECTED, MISSING_CONNECT_PERMISSION, PROFILE_SERVICE_NOT_BOUND, NOT_ALLOWED, BUSY,
     PAIR, PROBE, RESUME, PING, TEST, OK, CHALLENGE, DENY, UNPAIRED_REPLY, EXPIRED, RECEIVED, PONG,
-    SMS, ACK, REJECT
+    SMS, ACK, REJECT, BLOCK, BLOCK_FAILED
 }
 internal object TraceCodes {
     fun gatt(n: Int, link: Boolean = false): Symbol = when (n) {
@@ -79,6 +79,9 @@ internal object TraceCodes {
         line.startsWith("SMS ") -> Symbol.SMS
         line.startsWith("ACK ") -> Symbol.ACK
         line.startsWith("REJECT ") -> Symbol.REJECT
+        line.startsWith("BLOCK_FAILED ") -> Symbol.BLOCK_FAILED
+        line.startsWith("BLOCKED ") -> Symbol.BLOCKED
+        line.startsWith("BLOCK ") -> Symbol.BLOCK
         else -> when(line) { "OK"->Symbol.OK; "DENY"->Symbol.DENY; "UNPAIRED"->Symbol.UNPAIRED_REPLY; "EXPIRED"->Symbol.EXPIRED; "BUSY"->Symbol.BUSY; "RECEIVED"->Symbol.RECEIVED; "PONG"->Symbol.PONG; else->Symbol.UNKNOWN }
     }
 }

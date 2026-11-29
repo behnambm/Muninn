@@ -55,7 +55,10 @@ final class DashboardModel: ObservableObject {
             notifications.setCodePattern(codePattern)
         }
     }
+    @Published var blockedSenders: Set<String> = []
+    @Published var blockFeedback = ""
     private var shownPrompt: UUID?
+    var isConnected: Bool { session.active != nil }
     init(session: Session, radio: PeripheralServing, notifications: NotificationServing, messages: MessageStore) {
         self.session = session; self.radio = radio; self.notifications = notifications; self.messages = messages
         self.theme = ThemeChoice(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
@@ -68,7 +71,19 @@ final class DashboardModel: ObservableObject {
             guard self.shownPrompt != p.id else { return }; self.shownPrompt = p.id
             self.present()
         }
+        session.blockResult = { [weak self] sender, ok in
+            guard let self else { return }
+            if ok { self.blockedSenders.insert(sender); self.blockFeedback = "Blocked \(sender)" }
+            else { self.blockFeedback = "Could not block \(sender)" }
+        }
         reloadHistory()
+    }
+    func block(_ message: SmsMessage) {
+        if session.requestBlock(message.sender) {
+            blockFeedback = "Blocking \(message.sender)…"
+        } else {
+            blockFeedback = "Phone not connected — connect it to block this sender."
+        }
     }
     var connectionText: String {
         if session.prunePending { return "Paused • prune incomplete" }
@@ -359,6 +374,9 @@ private struct MessagesSection: View {
                     .toggleStyle(.checkbox)
                     .foregroundStyle(palette.textPrimary)
             }
+            if !model.blockFeedback.isEmpty {
+                Text(model.blockFeedback).font(.caption).foregroundStyle(palette.textSecondary)
+            }
             if model.history.isEmpty {
                 Text("No messages yet. Messages received from your paired phone appear here.")
                     .foregroundStyle(palette.textSecondary)
@@ -390,6 +408,16 @@ private struct MessagesSection: View {
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 6) {
+                Button { model.block(message) } label: {
+                    if model.blockedSenders.contains(message.sender) {
+                        Label("Blocked", systemImage: "checkmark.circle.fill")
+                    } else {
+                        Label("Block", systemImage: "nosign")
+                    }
+                }
+                .help("Stop this sender on your phone")
+                .buttonStyle(.bordered).tint(palette.accent)
+                .disabled(model.blockedSenders.contains(message.sender) || !model.isConnected)
                 if let code = model.code(for: message) {
                     Button {
                         model.copyCode(message); copiedId = message.id

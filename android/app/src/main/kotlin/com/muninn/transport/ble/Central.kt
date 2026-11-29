@@ -10,6 +10,10 @@ import android.content.pm.PackageManager
 import android.os.*
 import com.muninn.pairing.*
 import com.muninn.delivery.DeliveryCoordinator
+import com.muninn.filtering.FilterRule
+import com.muninn.filtering.MatchType
+import com.muninn.filtering.RuleTarget
+import com.muninn.filtering.RuleType
 import com.muninn.storage.SettingKeys
 import com.muninn.storage.SqliteSmsStore
 import java.util.UUID
@@ -400,6 +404,9 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
             if (stage == Stage.SENDING) { delivery.onReject(r.id); if (!delivery.isBusy) ready("Connected • message rejected (${r.code})") }
             return
         }
+        if (sessionKey != null) Wire.parseBlock(line)?.let { sender ->
+            blockSender(g, sender); return
+        }
         if (line == "BUSY") return fail(Fault.PEER_BUSY,"Mac is busy. Leave Muninn open; retrying with backoff.")
         if (line == "UNPAIRED") return fail(Fault.PEER_UNPAIRED,"Candidate reports no pairing. Local pairing was not removed.")
         if (line == "EXPIRED") return fail(Fault.LEASE_EXPIRED,"Mac session expired. Reconnecting without replaying any test.")
@@ -451,6 +458,18 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
         if (stage != Stage.READY || writes.busy) return
         set(Stage.SENDING,"Sending message…"); deadline(20_000)
         try { beginFrame(g,Symbol.SMS,line) } catch (_: SecurityException) { fail(Fault.PERMISSION,"Bluetooth permission lost.") } catch (_: IllegalStateException) { fail(Fault.ILLEGAL_STATE,"Bluetooth write failed.") }
+    }
+    /** Add an EXACT sender block rule requested by the Mac, then confirm or report the failure. */
+    private fun blockSender(g: BluetoothGatt, sender: String) {
+        val ok = try {
+            if (sender.isBlank()) throw IllegalArgumentException("blank sender")
+            smsStore.addRule(FilterRule(UUID.randomUUID().toString(), RuleType.BLOCK, RuleTarget.SENDER, null, MatchType.EXACT, sender, true))
+            true
+        } catch (_: Exception) { false }
+        val reply = if (ok) Wire.blocked(sender) else Wire.blockFailed(sender)
+        try { beginFrame(g, if (ok) Symbol.BLOCKED else Symbol.BLOCK_FAILED, reply) }
+        catch (_: SecurityException) { fail(Fault.PERMISSION, "Bluetooth permission lost.") }
+        catch (_: IllegalStateException) { fail(Fault.ILLEGAL_STATE, "Bluetooth write failed.") }
     }
     override fun smsArrived() { if (stage == Stage.READY && gatt != null && !writes.busy) delivery.start() }
     private fun clearLink() {
