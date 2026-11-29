@@ -236,7 +236,8 @@ final class Peripheral: NSObject, PeripheralServing, CBPeripheralManagerDelegate
         guard let peer = peers.link(id: id) else { journal.add(.io,"reply.dropped",reason:"retired_link",link:id); return }
         let ticket = record == "OK" ? session.pendingOKID(for: id) : nil
         guard record != "OK" || ticket != nil else { return }
-        guard fifo.enqueue(peer: id, record: record, ticket: ticket, mtu: peer.central.maximumUpdateValueLength) else { recover("Bluetooth queue limit reached"); return }
+        let wire = session.encryptOutgoing(record, to: id) ?? record
+        guard fifo.enqueue(peer: id, record: wire, ticket: ticket, mtu: peer.central.maximumUpdateValueLength) else { recover("Bluetooth queue limit reached"); return }
         let kind = ConnectionJournal.Record(classifying: record)
         if kind == .pong { journal.healthyHeartbeat(link:id) }
         else { journal.add(kind == .deny || kind == .ok || kind == .busy ? .pairing : .io,"reply.enqueued",link:id,record:kind,[(.queued,fifo.count)]) }

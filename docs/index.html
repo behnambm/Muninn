@@ -229,9 +229,13 @@
               <strong>Pairing is authenticated</strong>
               <p>The current flow uses explicit Mac approval and HMAC challenge-response when the saved pair reconnects.</p>
             </div>
+            <div class="privacy-fact">
+              <strong>Forwarded messages are encrypted in transit</strong>
+              <p>After authentication, SMS records, acknowledgements and heartbeats are protected with AES-256-GCM under a per-session key.</p>
+            </div>
             <div class="privacy-fact caution">
-              <strong>Transport and stored message content are not encrypted</strong>
-              <p>The GATT link is not encrypted, and message contents are not encrypted at rest. Do not treat the current build as providing encrypted SMS protection.</p>
+              <strong>Stored message content is not encrypted</strong>
+              <p>Message bodies are not encrypted at rest, and the pairing bootstrap plus the GATT link layer remain plaintext. Do not treat the current build as providing encrypted SMS protection end to end.</p>
             </div>
           </div>
         </div>

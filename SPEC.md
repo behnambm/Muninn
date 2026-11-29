@@ -449,6 +449,8 @@ SMS may contain bank and account-verification codes. Treat message content as se
 
 Pairing should use a standard authenticated key-exchange and device-authentication design. The exact protocol and key lifecycle must be documented and reviewed before release.
 
+**Implementation status (BLE, in transit):** post-authentication records are encrypted with AES-256-GCM under a per-session key derived via HKDF-SHA256 from the pairing token and resume nonces (see [protocol/bluetooth-test.md](protocol/bluetooth-test.md)). The pairing bootstrap, handshake records, and the GATT link layer are still plaintext, and storage is still unencrypted.
+
 ## 8. Platform implementation
 
 ### 8.1 Android stack

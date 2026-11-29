@@ -71,12 +71,12 @@ private final class SmsRecorder: SmsSink { var shown: [SmsMessage] = []; func sh
         s.handle(smsLine(id: id2, sender: "Alice", body: "Hello", isOtp: false, otpCode: nil), from: a)
         check(lastReply() == "ACK \(id2)" && recorder.shown.last?.otpCode == nil && recorder.shown.last?.isOtp == false, "plain SMS acked with no code")
 
-        // RecordBuffer limit raised to 16384 bytes/record.
+        // RecordBuffer limit raised to 24576 bytes/record to fit base64-expanded encrypted frames.
         var buffer = RecordBuffer(); var emitted: [String?] = []
-        buffer.append(Data((String(repeating: "A", count: 16385) + "\nNEXT\n").utf8)) { emitted.append($0) }
-        check(emitted == [nil, "NEXT"], "record over 16384 bytes discarded and parser recovers")
-        buffer.append(Data((String(repeating: "B", count: 16384) + "\n").utf8)) { emitted.append($0) }
-        check(emitted.last == String(repeating: "B", count: 16384), "record at 16384 bytes accepted")
+        buffer.append(Data((String(repeating: "A", count: 24577) + "\nNEXT\n").utf8)) { emitted.append($0) }
+        check(emitted == [nil, "NEXT"], "record over 24576 bytes discarded and parser recovers")
+        buffer.append(Data((String(repeating: "B", count: 24576) + "\n").utf8)) { emitted.append($0) }
+        check(emitted.last == String(repeating: "B", count: 24576), "record at 24576 bytes accepted")
 
         // In-memory store search and OTP filter.
         check((try! messages.fetch(otpOnly: true, query: nil)).count == 1, "in-memory otp filter")

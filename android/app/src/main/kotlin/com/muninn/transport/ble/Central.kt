@@ -87,6 +87,7 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
     private var gatt: BluetoothGatt? = null; private var rx: BluetoothGattCharacteristic? = null; private var tx: BluetoothGattCharacteristic? = null
     private var cachedSchema = false
     private var handshake: ResumeHandshake? = null
+    private var sessionKey: ByteArray? = null
     private var pairRetries = 0
     private val maxPairRetries = 2
     private var autoFailures = 0
@@ -386,7 +387,11 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
             if (gatt !== g) return@event
         }
     }
-    private fun record(g: BluetoothGatt,line: String) {
+    private fun record(g: BluetoothGatt,received: String) {
+        val line = if (received.startsWith(RecordCipher.PREFIX)) {
+            sessionKey?.let { RecordCipher.decrypt(it, RecordCipher.AAD_MAC_TO_ANDROID, received) }
+                ?: return fail(Fault.INVALID_RECORD, "Encrypted reply could not be authenticated.")
+        } else received
         Wire.parseAck(line)?.let { id ->
             if (stage == Stage.SENDING) { delivery.onAck(id); if (!delivery.isBusy) ready("Connected • message delivered") }
             return
@@ -415,6 +420,7 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
                 if(!approved) return fail(Fault.APPROVAL_INVALID,"Pairing or resume verification failed.")
                 val peer=checkNotNull(saved); val mac=checkNotNull(target)
                 try { saved=recovery.confirm(peer,mac.address,mac.name) } catch (_: Exception) { return storageFailure() }
+                sessionKey = if (stage == Stage.RESUME) handshake?.sessionKey else RecordCipher.deriveSessionKey(peer.token, null, null)
                 handshake=null; plan.reset(); hint=""; ready("Connected to ${mac.name}")
             }
             Stage.TEST -> if(line=="RECEIVED") ready("Connected • Mac confirmed the test message") else fail(Fault.INVALID_RECEIPT,"Unexpected test receipt.")
@@ -423,7 +429,9 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
         }
     }
     private fun beginFrame(g: BluetoothGatt,type: Symbol,line: String) {
-        frameType=type; chunkNumber=0; log(E.FRAME_TX) { e(TYPE,type) }; send(g,writes.begin(line))
+        frameType=type; chunkNumber=0; log(E.FRAME_TX) { e(TYPE,type) }
+        val wire = sessionKey?.let { RecordCipher.encrypt(it, RecordCipher.AAD_ANDROID_TO_MAC, line) } ?: line
+        send(g,writes.begin(wire))
     }
     private fun send(g: BluetoothGatt,bytes: ByteArray) {
         chunkNumber++; log(E.WRITE_START) { e(TYPE,frameType); n(CHUNK,chunkNumber); n(BYTES,bytes.size) }
@@ -450,7 +458,7 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
         delivery.onLinkLost()
         handler.removeCallbacks(timeout); handler.removeCallbacks(heartbeat)
         val old=gatt; gatt=null; if(old!=null){ runCatching { old.disconnect() }; runCatching { old.close() } }
-        target=null; mode=null; rx=null; tx=null; handshake=null; cachedSchema=false; writes=Outbox(); lines=Lines()
+        target=null; mode=null; rx=null; tx=null; handshake=null; sessionKey=null; cachedSchema=false; writes=Outbox(); lines=Lines()
     }
     private fun storageFailure() {
         log(E.STORAGE_FAILURE) { e(STAGE,stage) }; trace.pinFailure()

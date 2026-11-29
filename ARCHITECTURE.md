@@ -417,7 +417,7 @@ Pairing while an existing pairing is active is rejected; the user must revoke th
 - Use established authenticated key exchange and device authentication.
 - Do not invent a cryptographic protocol.
 - Use TLS 1.3 for Wi-Fi.
-- Use authenticated application-level encryption for BLE in addition to link security.
+- Use authenticated application-level encryption for BLE in addition to link security. *(Implemented in the shipped BLE build: post-authentication records are AES-256-GCM under a per-session key derived via HKDF from the pairing token and resume nonces; the pairing/handshake bootstrap and the GATT link layer remain plaintext.)*
 - Store Android private material in Android Keystore.
 - Store macOS private material in Keychain.
 - Bind sessions to the paired device identity.
@@ -426,7 +426,7 @@ Pairing while an existing pairing is active is rejected; the user must revoke th
 
 ### 8.3 Data protection
 
-- Encrypt SMS bodies and OTP values at rest.
+- Encrypt SMS bodies and OTP values at rest. *(Not yet implemented; the BLE link is now encrypted in transit, but storage remains plaintext.)*
 - Keep logs free of message content and secrets.
 - Do not transmit messages rejected by Android filtering.
 - Provide notification-preview privacy controls.

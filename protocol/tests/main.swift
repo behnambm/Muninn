@@ -25,7 +25,8 @@ func wire() {
     session.send = { id, reply in
         precondition(id == peer)
         if dropResponse { output("LOST"); dropResponse = false; return }
-        let bytes = Array((reply + "\n").utf8)
+        let wire = session.encryptOutgoing(reply, to: id) ?? reply
+        let bytes = Array((wire + "\n").utf8)
         // Stress framing with fragments smaller than a typical negotiated ATT payload.
         for start in stride(from: 0, to: bytes.count, by: 13) {
             output(Data(bytes[start..<min(start + 13, bytes.count)]).base64EncodedString())

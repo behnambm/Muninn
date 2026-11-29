@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 private final class Store: PairStore {
     var record: PairRecord?; var fail = false
@@ -39,13 +40,27 @@ private final class Sink: TestNotificationSink { var calls = 0; func showTest() 
         var input = RecordBuffer(), lines: [String?] = []; let wire = Data((record + "\nTEST\n").utf8)
         for i in stride(from: 0, to: wire.count, by: 20) { input.append(wire[i..<min(i+20, wire.count)]) { lines.append($0) } }
         check(lines == [record, "TEST"], "fragments reassemble and delimit records")
-        input.append(Data((String(repeating: "A", count: 20000) + "TEST\nTEST\n").utf8)) { lines.append($0) }; check(Array(lines.suffix(2)) == [nil, "TEST"], "oversized line discarded, parser recovers")
+        input.append(Data((String(repeating: "A", count: 25000) + "TEST\nTEST\n").utf8)) { lines.append($0) }; check(Array(lines.suffix(2)) == [nil, "TEST"], "oversized line discarded, parser recovers")
         input.append(Data([0xff, 10])) { lines.append($0) }; check(lines.last! == nil, "non-ASCII input rejected")
         // Independent Python hmac vectors; guard raw-key decoding, UTF-8, role and truncation.
         let key = Data(repeating: 0xab, count: 16), android = String(repeating: "12", count: 16), mac = String(repeating: "34", count: 16)
         check(ResumeProof.tag(.client, android, mac, key: key) == "d20e0a80cd164cc2cfa14d4ca72d7081c5edd1700173a2bc35be160fa969efbc", "client vector")
         check(ResumeProof.tag(.server, android, mac, key: key) == "0f0fa4a8866a1dc7c616b581122a56c6236d5c5968defdd87134b87b35a58427", "server vector")
         check(ResumeProof.hex(ResumeProof.hint(key: key, nonce: Data(1...8))) == "0101020304050607080fd82576ea7ee8c5", "discovery hint vector")
+        // AEAD session-key derivation (HKDF-SHA256) and AES-256-GCM round-trip/tamper vectors.
+        let tokenHex = "000102030405060708090a0b0c0d0e0f"
+        let aHex = "101112131415161718191a1b1c1d1e1f"
+        let mHex = "202122232425262728292a2b2c2d2e2f"
+        let sessionKey = RecordCipher.deriveSessionKey(tokenHex: tokenHex, androidNonceHex: aHex, macNonceHex: mHex)
+        check(ResumeProof.hex(sessionKey.withUnsafeBytes { Data($0) }) == "3347abdbd4d09581e241029bf809e523929d15d52504fcfe08a27ef60a635321", "resume session-key vector")
+        let firstKey = RecordCipher.deriveSessionKey(tokenHex: tokenHex, androidNonceHex: nil, macNonceHex: nil)
+        check(ResumeProof.hex(firstKey.withUnsafeBytes { Data($0) }) == "8149e79df2d923e2ebb4e1eb4cf12728b48db67e26ea8264ac2a0ae3b55195c0", "first-pair session-key vector")
+        let sealed = RecordCipher.encrypt("SMS secret", key: sessionKey, aad: RecordCipher.aadAndroidToMac)
+        check(sealed.hasPrefix("E ") && RecordCipher.decrypt(sealed, key: sessionKey, aad: RecordCipher.aadAndroidToMac) == "SMS secret", "AEAD round-trip")
+        check(RecordCipher.decrypt(sealed, key: sessionKey, aad: RecordCipher.aadMacToAndroid) == nil, "wrong direction AAD fails closed")
+        check(RecordCipher.decrypt(sealed, key: firstKey, aad: RecordCipher.aadAndroidToMac) == nil, "wrong key fails closed")
+        var tampered = Data(base64Encoded: String(sealed.dropFirst(2)))!; tampered[20] ^= 0xFF
+        check(RecordCipher.decrypt("E " + tampered.base64EncodedString(), key: sessionKey, aad: RecordCipher.aadAndroidToMac) == nil, "tampered ciphertext fails closed")
         let durable = Store(); var t = 0.0; let secure = Session(store: durable, notifications: sink, clock: { t })
         secure.send = { replies.append(($0, $1)) }; let c = UUID()
         secure.handle("PROBE " + android, from: a); check(reply(a, "UNPAIRED") && secure.prompt == nil, "unknown Mac never prompts on probe")

@@ -32,6 +32,48 @@ enum ResumeProof {
     }
 }
 
+/// Application-layer AEAD for the post-authentication BLE session.
+/// AES-256-GCM with a per-session key derived from the pairing secret and resume nonces via
+/// HKDF-SHA256. Direction-bound AAD prevents a frame from one side being reflected as valid for the
+/// other. Wire form: `E <base64( nonce12 || ciphertext || tag16 )>`.
+enum RecordCipher {
+    static let prefix = "E "
+    static let aadAndroidToMac = Data("muninn-record-v1|android->mac".utf8)
+    static let aadMacToAndroid = Data("muninn-record-v1|mac->android".utf8)
+    private static let info = Data("muninn-session-v1".utf8)
+
+    /// Resume supplies both nonces; first pairing supplies neither (salt is 32 zero bytes).
+    static func deriveSessionKey(tokenHex: String, androidNonceHex: String?, macNonceHex: String?) -> SymmetricKey {
+        guard let ikm = ResumeProof.bytes(Substring(tokenHex), count: 16) else { return SymmetricKey(size: .bits256) }
+        var salt = Data(count: 32)
+        if let a = androidNonceHex, let m = macNonceHex,
+           let aBytes = ResumeProof.bytes(Substring(a), count: 16),
+           let mBytes = ResumeProof.bytes(Substring(m), count: 16) {
+            salt = mBytes + aBytes
+        }
+        let prk = HMAC<SHA256>.authenticationCode(for: ikm, using: SymmetricKey(data: salt))
+        let okm = HMAC<SHA256>.authenticationCode(for: info + Data([1]), using: SymmetricKey(data: prk))
+        return SymmetricKey(data: okm)
+    }
+
+    static func encrypt(_ record: String, key: SymmetricKey, aad: Data) -> String {
+        let nonce = AES.GCM.Nonce() // fresh random 96-bit nonce
+        let box = try! AES.GCM.seal(Data(record.utf8), using: key, nonce: nonce, authenticating: aad)
+        let raw = nonce.withUnsafeBytes { Data($0) } + box.ciphertext + box.tag
+        return prefix + raw.base64EncodedString()
+    }
+
+    /// Returns nil on any malformed, oversized, or tampered input (never throws).
+    static func decrypt(_ framed: String, key: SymmetricKey, aad: Data) -> String? {
+        guard framed.hasPrefix(prefix) else { return nil }
+        guard let raw = Data(base64Encoded: String(framed.dropFirst(prefix.count))), raw.count >= 28 else { return nil }
+        guard let nonce = try? AES.GCM.Nonce(data: Data(raw.prefix(12))),
+              let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: Data(raw.dropFirst(12).dropLast(16)), tag: Data(raw.suffix(16))),
+              let plain = try? AES.GCM.open(box, using: key, authenticating: aad) else { return nil }
+        return String(data: plain, encoding: .utf8)
+    }
+}
+
 struct PairRecord: Codable, Equatable {
     let secret: String
     let model: String
@@ -107,9 +149,10 @@ final class Session {
     private(set) var paired: PairRecord?
     private(set) var active: UUID?
     private struct Challenge { let android: String; let mac: String; let expires: TimeInterval }
-    private struct Approval { let peer: UUID; let ticket: UUID; let expires: TimeInterval }
+    private struct Approval { let peer: UUID; let ticket: UUID; let expires: TimeInterval; let key: SymmetricKey }
     private var challenges: [UUID: Challenge] = [:]
     private var awaitingOK: Approval?
+    private var activeKey: SymmetricKey?
     private let clock: () -> TimeInterval
     private var promptExpires: TimeInterval = 0, activeExpires: TimeInterval = 0
     private var expiredPeer: UUID?
@@ -120,14 +163,15 @@ final class Session {
     }
     // Only completion of this exact approval's final transport chunk can authenticate the link.
     func sentOK(to peer: UUID, ticket: UUID) {
-        guard pendingOKID(for: peer) == ticket else { return }; trace("session.verified", peer, nil); awaitingOK = nil; expiredPeer = nil; active = peer; activeExpires = clock() + Self.idleLease; changed()
+        guard pendingOKID(for: peer) == ticket else { return }; trace("session.verified", peer, nil)
+        activeKey = awaitingOK?.key; awaitingOK = nil; expiredPeer = nil; active = peer; activeExpires = clock() + Self.idleLease; changed()
     }
-    private func approve(_ peer: UUID) {
-        active = nil; awaitingOK = Approval(peer: peer, ticket: UUID(), expires: clock() + Self.handshakeLifetime); send(peer, "OK")
+    private func approve(_ peer: UUID, key: SymmetricKey) {
+        active = nil; awaitingOK = Approval(peer: peer, ticket: UUID(), expires: clock() + Self.handshakeLifetime, key: key); send(peer, "OK")
     }
     func expire() {
         let now = clock(); for (id, c) in challenges where now >= c.expires { trace("resume.challenge_timeout", id, nil) }; challenges = challenges.filter { now < $0.value.expires }
-        if let peer = active, now >= activeExpires { expiredPeer = peer; active = nil; trace("session.lease_expired", peer, nil); changed() }
+        if let peer = active, now >= activeExpires { expiredPeer = peer; active = nil; activeKey = nil; trace("session.lease_expired", peer, nil); changed() }
         if let ack = awaitingOK, now >= ack.expires { trace("session.ok_timeout", ack.peer, nil); awaitingOK = nil; changed() }
         if let old = prompt, now >= promptExpires { trace("approval.timeout", old.central, nil); prompt = nil; candidate = nil; send(old.central, "DENY"); changed() }
     }
@@ -136,6 +180,24 @@ final class Session {
     private(set) var storageError = false
     var send: (UUID, String) -> Void = { _, _ in }
     var changed: () -> Void = {}
+
+    /// Encrypts an outgoing record once the session is authenticated; returns nil (caller sends
+    /// plaintext) for the pre-auth OK/CHALLENGE and for any record sent before the key exists.
+    func encryptOutgoing(_ record: String, to peer: UUID) -> String? {
+        guard active == peer, let key = activeKey else { return nil }
+        return RecordCipher.encrypt(record, key: key, aad: RecordCipher.aadMacToAndroid)
+    }
+
+    /// Decrypts an incoming `E …` record; plaintext records pass through unchanged. A failed
+    /// authenticated record is answered with a plaintext DENY and dropped.
+    private func decryptIncoming(_ line: String, from peer: UUID) -> String? {
+        guard line.hasPrefix(RecordCipher.prefix) else { return line }
+        guard active == peer, let key = activeKey,
+              let plain = RecordCipher.decrypt(line, key: key, aad: RecordCipher.aadAndroidToMac) else {
+            trace("record.auth_failed", peer, nil); send(peer, "DENY"); return nil
+        }
+        return plain
+    }
 
     private let pruneGuard: PruneGuard
     private(set) var prunePending: Bool
@@ -163,6 +225,7 @@ final class Session {
     func handle(_ line: String, from peer: UUID) {
         defer { changed() }
         expire()
+        guard let line = decryptIncoming(line, from: peer) else { return }
         if storageError { trace("session.storage_unavailable", peer, nil); send(peer, "DENY"); return }
         if line.hasPrefix("SMS ") { handleSms(line, from: peer); return }
         if line.hasPrefix("PROBE ") {
@@ -172,7 +235,7 @@ final class Session {
             guard let key = ResumeProof.bytes(paired.secret[...], count: 16) else { send(peer, "DENY"); return }
             guard challenges[peer] != nil || challenges.count < 8 else { trace("resume.challenge_capacity", peer, nil); send(peer, "BUSY"); return }
             // The old authenticated phone remains usable while strangers merely probe.
-            if active == peer { active = nil }; if awaitingOK?.peer == peer { awaitingOK = nil }
+            if active == peer { active = nil; activeKey = nil }; if awaitingOK?.peer == peer { awaitingOK = nil }
             let android = String(raw), mac = ResumeProof.nonce()
             challenges[peer] = Challenge(android: android, mac: mac, expires: clock() + Self.handshakeLifetime)
             send(peer, "CHALLENGE \(mac) \(ResumeProof.tag(.server, android, mac, key: key))"); return
@@ -182,7 +245,8 @@ final class Session {
             guard let c = challenges.removeValue(forKey: peer), let paired,
                   let key = ResumeProof.bytes(paired.secret[...], count: 16),
                   ResumeProof.verifyClient(line.dropFirst(7), android: c.android, mac: c.mac, key: key) else { trace("resume.proof_invalid_or_expired", peer, nil); send(peer, "DENY"); return }
-            trace("resume.proof_verified", peer, nil); challenges.removeAll(); approve(peer); return
+            trace("resume.proof_verified", peer, nil); challenges.removeAll()
+            approve(peer, key: RecordCipher.deriveSessionKey(tokenHex: paired.secret, androidNonceHex: c.android, macNonceHex: c.mac)); return
         }
         if line == "PING" || line == "TEST" {
             if expiredPeer == peer { send(peer, "EXPIRED"); return }
@@ -241,18 +305,19 @@ final class Session {
         defer { self.prompt = nil; self.candidate = nil; changed() }
         guard accept else { trace("approval.denied", prompt.central, nil); send(prompt.central, "DENY"); return }
         do {
-            trace("approval.accepted", prompt.central, nil); try store.save(candidate); paired = candidate; trace("keychain.saved", prompt.central, nil); approve(prompt.central)
+            trace("approval.accepted", prompt.central, nil); try store.save(candidate); paired = candidate; trace("keychain.saved", prompt.central, nil)
+            approve(prompt.central, key: RecordCipher.deriveSessionKey(tokenHex: candidate.secret, androidNonceHex: nil, macNonceHex: nil))
         } catch { storageError = true; trace("keychain.save_failed", prompt.central, (error as NSError).code); send(prompt.central, "DENY") }
     }
     func disconnected(_ peer: UUID) {
         challenges[peer] = nil
         if awaitingOK?.peer == peer { awaitingOK = nil }
-        if active == peer { active = nil }
+        if active == peer { active = nil; activeKey = nil }
         if prompt?.central == peer { prompt = nil; candidate = nil }
         changed()
     }
     func reset() {
-        challenges.removeAll(); expiredPeer = nil; awaitingOK = nil; active = nil; prompt = nil; candidate = nil
+        challenges.removeAll(); expiredPeer = nil; awaitingOK = nil; active = nil; activeKey = nil; prompt = nil; candidate = nil
         promptExpires = 0; activeExpires = 0; changed()
     }
     @discardableResult func revoke() -> Bool {
@@ -270,7 +335,9 @@ final class Session {
 
 /// A malformed/oversize record is discarded through its newline, not parsed as a suffix.
 struct RecordBuffer {
-    static let limit = 16384
+    // Plaintext records stay ≤16384 bytes; an encrypted SMS record is ≤21887 bytes on the wire, so
+    // the reassembly cap is raised to fit the base64-expanded AEAD frame.
+    static let limit = 24576
     private var bytes: [UInt8] = []
     var pendingBytes: Int { bytes.count }
     private var dropping = false
