@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="640" viewBox="0 0 720 640" fill="none">
+  <defs>
+    <radialGradient id="void"><stop stop-color="#403052"/><stop offset=".64" stop-color="#21182d"/><stop offset="1" stop-color="#15121d"/></radialGradient>
+    <radialGradient id="moon" cx=".33" cy=".22" r=".93"><stop stop-color="#cf9bb7"/><stop offset=".47" stop-color="#876487"/><stop offset="1" stop-color="#3c2b56"/></radialGradient>
+    <linearGradient id="ink" x1="479" y1="134" x2="219" y2="575" gradientUnits="userSpaceOnUse"><stop stop-color="#2b213a"/><stop offset=".52" stop-color="#14111f"/><stop offset="1" stop-color="#231831"/></linearGradient>
+    <linearGradient id="feather" x1="199" y1="532" x2="454" y2="230" gradientUnits="userSpaceOnUse"><stop stop-color="#f08773"/><stop offset=".46" stop-color="#a577b6"/><stop offset="1" stop-color="#544067"/></linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0v24" stroke="#e3b6e2" stroke-opacity=".105" stroke-width=".8"/></pattern>
+    <pattern id="raster" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 1.5h4" stroke="#15101a" stroke-opacity=".32"/></pattern>
+    <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".8" fill="#efb0cb" fill-opacity=".48"/></pattern>
+    <path id="bird" d="M151 544c39-45 63-84 90-120 25-35 58-62 88-92 33-33 55-61 68-97-14-9-8-36-2-52 9-31 35-53 66-56 32-3 52 6 66 29 17 3 38 12 51 27l-52 2c-7 15-19 23-36 28-8 34-18 63-38 89-13 19-29 34-49 50l-11 47 27 8 4 7-36 1-21 10-6-7 20-14 5-39c-13 10-32 20-49 26l-13 39 21 7 3 7-31 1-19 9-8-5 18-15 7-29c-35 20-69 49-108 69l9-16-27 14 9-15-38 22Z"/>
+    <clipPath id="bird-clip"><use href="#bird"/></clipPath>
+    <clipPath id="disc"><circle cx="366" cy="302" r="216"/></clipPath>
+  </defs>
+  <path fill="url(#void)" d="M0 0h720v640H0z"/>
+  <path fill="url(#grid)" d="M0 0h720v640H0z"/>
+  <g stroke="#ba98c2" opacity=".35"><circle cx="366" cy="302" r="257" stroke-dasharray="1 6"/><circle cx="366" cy="302" r="241" stroke-dasharray="19 6 1 6"/><path d="M366 24v557M78 302h576M116 52l500 500M616 52 116 552" stroke-dasharray="3 7"/></g>
+  <circle cx="366" cy="302" r="216" fill="url(#moon)" stroke="#dfadc3" stroke-width="1.3"/>
+  <g clip-path="url(#disc)">
+    <path fill="url(#raster)" d="M137 77h455v449H137z"/>
+    <path d="M139 192h455m-455 52h455m-455 58h455m-455 58h455m-455 52h455M366 82c-78 59-122 133-122 220s44 160 122 220m0-440c78 59 122 133 122 220s-44 160-122 220M366 82c-35 59-54 133-54 220s19 160 54 220m0-440c35 59 54 133 54 220s-19 160-54 220" stroke="#2f2247" stroke-opacity=".46"/>
+    <path d="M183 174h165m-106 8h162m-273 93h179m-59 4h124m-236 8h87m288 77h74m-105 6h116m-180 73h113m-85 7h67M180 392h76m-76 6h45" stroke="#f6aa99" stroke-opacity=".63"/>
+  </g>
+  <ellipse cx="366" cy="302" rx="304" ry="107" transform="rotate(-25 366 302)" stroke="#fa9177" stroke-opacity=".59" stroke-dasharray="2 6"/>
+  <path d="M113 457c-31-10-35-33-16-61 37-56 156-136 298-202 95-44 174-68 216-64" stroke="#ffa98d" stroke-opacity=".69"/>
+  <path d="m114 457 3-6 6 3-4 6zM605 126h8v8h-8z" fill="#ffc3a4"/>
+  <use href="#bird" fill="url(#ink)" stroke="#231925" stroke-width="4" stroke-linejoin="round"/>
+  <g clip-path="url(#bird-clip)">
+    <path fill="url(#dots)" d="M146 116h440v454H146z" opacity=".58"/>
+    <path d="M392 205c23-45 77-67 117-55-25-16-79-8-102 20l-15 35Zm36 20c22-30 58-32 90-51-13 19-48 26-67 36Zm-25 31c-13 50-68 107-151 175 76-45 145-97 158-146-24 69-109 133-177 179 92-50 151-107 174-148-26 61-108 131-177 164 66-38 118-81 153-125-38 63-110 120-195 155 57-33 124-83 156-122-43 55-106 106-190 151 52-44 81-74 105-103-31 33-56 56-86 82 69-76 119-133 173-200l26-39-12 42 37-47Z" fill="#21162f"/>
+    <path d="M411 230c-11 49-52 90-132 156m132-118c-6 45-101 129-158 169m155-143c-21 49-93 110-174 165m161-145c-26 57-112 129-173 164m155-126c-43 59-109 108-187 153m130-113c-42 57-85 90-156 142m182-162c-24 49-67 67-124 109m175-192c26-12 51-38 66-69m-48 52c22-12 34-28 45-45m-36 25c8-10 17-21 35-33m-43-4c22-40 54-48 85-40m-75 17c20-18 46-22 68-16m-3 24c-18 0-33 6-45 15m-7 77-39 31m11-8-34 31m2 1-18 46m-38-20-16 46" stroke="url(#feather)" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M384 195h59m-64 5h28m-38 13h84m-126 76h86m-75 7h63m-88 6h48m-91 107h46m-40 5h66m-115 42h78m-88 5h35m-37 35h52m-74 8h34m33 10h69m178-342h76m-88 7h61" stroke="#fda48a" stroke-opacity=".52"/>
+    <path d="M389 182c23-36 64-48 106-38m-87 34c26-26 52-33 75-29m24 18 21-2 46 17-53-8m-107 49 21-12 24-5m-43 27 37-20" stroke="#c99bb9" stroke-width="1.5" stroke-linecap="round"/>
+  </g>
+  <path d="M524 185c10-2 36-4 54-2m-86-48c14 4 25 11 35 21" stroke="#f2a88d" stroke-opacity=".74"/>
+  <circle cx="502" cy="160" r="7" fill="#ff7158" opacity=".22"/><circle cx="502" cy="160" r="3.3" fill="#ffc7a4"/><circle cx="502" cy="160" r="1.5" fill="#fff1cc"/>
+  <path d="M510 152l28-30h85m-5-5v10m-5-5h10M360 406l75 70h125m-5-5v10m-5-5h10" stroke="#f7a288" stroke-opacity=".75"/>
+  <g fill="#f1b0a1" font-family="monospace" font-size="12" letter-spacing="2"><text x="564" y="111">RX / 01</text><text x="454" y="498">LOCAL ONLY</text></g>
+  <g stroke="#b59ab8" stroke-opacity=".7"><path d="M33 99V54h45m609 45V54h-45M33 541v45h45m609-45v45h-45M45 79h12m-6-6v12m613 476h12m-6-6v12M65 303h16m-8-8v16m577-8h16m-8-8v16"/></g>
+  <g fill="#ed94a5"><path d="M647 220h4v4h-4zM120 145h4v4h-4zM617 392h4v4h-4zM248 105h3v3h-3zM477 547h4v4h-4zM95 509h3v3h-3z"/></g>
+</svg>
