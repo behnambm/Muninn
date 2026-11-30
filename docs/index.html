@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111016">
+  <meta name="theme-color" content="#0c0b12">
   <meta name="description" content="Muninn forwards selected incoming SMS from one Android phone to one paired Mac over Bluetooth. Filter on-device, find messages on your Mac, and skip the cloud relay.">
   <meta property="og:title" content="Muninn — A private frequency for your texts">
   <meta property="og:description" content="Selected SMS from Android to Mac. One local Bluetooth connection, no account or cloud relay.">
@@ -35,12 +35,26 @@
         </div>
         <p class="requirements">ANDROID 12+ <span> / </span> MACOS 13+ <span> / </span> BLE ONLY</p>
       </div>
-      <figure class="hero-figure">
-        <div class="plate-top"><span>FIG 01 / SIGNAL STUDY</span><span>2402–2480 MHz</span></div>
-        <img src="assets/signal-raven.svg" alt="" width="720" height="640" fetchpriority="high">
-        <div class="plate-tag"><span class="dot"></span> NO CLOUD RELAY</div>
-        <figcaption class="plate-bottom"><span>THE MUNINN RAVEN</span><span>01 / 01 <b aria-hidden="true">✳</b></span></figcaption>
-      </figure>
+      <div class="signal-monitor" aria-hidden="true">
+        <div class="monitor-bar"><span><i class="dot"></i> MUNINN / LINK MONITOR</span><span class="monitor-mode">SCHEMATIC</span></div>
+        <div class="monitor-display">
+          <div class="monitor-label"><span>01 / LOCAL CHANNEL</span><span>2.4 GHz</span></div>
+          <svg class="waveform" viewBox="0 0 480 190" fill="none" focusable="false">
+            <defs>
+              <linearGradient id="trace-ink"><stop stop-color="#ac81ff"/><stop offset=".32" stop-color="#eaff58"/><stop offset=".7" stop-color="#eaff58"/><stop offset="1" stop-color="#ff60bc"/></linearGradient>
+              <linearGradient id="trace-fill" x2="0" y2="1"><stop stop-color="#dbff44" stop-opacity=".22"/><stop offset="1" stop-color="#dbff44" stop-opacity="0"/></linearGradient>
+              <path id="trace-line" d="M1 119h34l10-15 15 36 13-27h26l10-10 13 28 17-49 13 38h13l9-19 14 39 19-69 15 49h8l13-94 19 133 12-54 16 18h25l12-22 15 37 13-18h28l9-12 9 23 13-17h65"/>
+            </defs>
+            <path d="M1 119h478M240 12v166" stroke="#8d6bb1" stroke-opacity=".48" stroke-dasharray="3 6"/>
+            <path d="M1 119h34l10-15 15 36 13-27h26l10-10 13 28 17-49 13 38h13l9-19 14 39 19-69 15 49h8l13-94 19 133 12-54 16 18h25l12-22 15 37 13-18h28l9-12 9 23 13-17h65v72H1Z" fill="url(#trace-fill)"/>
+            <use href="#trace-line" stroke="url(#trace-ink)" stroke-width="11" opacity=".12"/>
+            <use href="#trace-line" stroke="url(#trace-ink)" stroke-width="2.5" stroke-linejoin="round"/>
+            <circle cx="243" cy="26" r="8" fill="#eaff58" opacity=".23"/><circle cx="243" cy="26" r="3" fill="#f7ffb5"/>
+          </svg>
+          <div class="monitor-endpoints"><span><b>TX</b> ANDROID</span><span><b>RX</b> MAC</span></div>
+        </div>
+        <div class="monitor-bar monitor-footer"><span>02 DEVICES <b>//</b> 00 RELAYS</span><span class="monitor-stripes"></span></div>
+      </div>
     </section>
 
     <div class="rail" aria-label="Connection overview"><div class="frame rail-inner"><span><b>01</b> ANDROID / SEND</span><span class="rail-link" aria-hidden="true"></span><span class="rail-middle"><span class="dot"></span> BLUETOOTH LE</span><span class="rail-link" aria-hidden="true"></span><span><b>02</b> MAC / RECEIVE</span></div></div>
@@ -100,6 +114,6 @@
     </div></section>
   </main>
 
-  <footer class="frame footer"><a class="brand" href="#top" aria-label="Muninn, back to top"><img src="assets/crow.svg" alt="" width="32" height="32">Muninn</a><nav aria-label="Project links"><a href="https://github.com/behnambm/Muninn">Source</a><a href="https://github.com/behnambm/Muninn/blob/master/README.md">Install guide</a><a href="https://github.com/behnambm/Muninn/blob/master/docs/bluetooth-smoke-test.md">Bluetooth help</a><a href="https://github.com/behnambm/Muninn/blob/master/LICENSE">Noncommercial license</a></nav></footer>
+  <footer class="frame footer"><a class="brand" href="#top" aria-label="Muninn, back to top">Muninn <span class="brand-slash" aria-hidden="true">//</span></a><nav aria-label="Project links"><a href="https://github.com/behnambm/Muninn">Source</a><a href="https://github.com/behnambm/Muninn/blob/master/README.md">Install guide</a><a href="https://github.com/behnambm/Muninn/blob/master/docs/bluetooth-smoke-test.md">Bluetooth help</a><a href="https://github.com/behnambm/Muninn/blob/master/LICENSE">Noncommercial license</a></nav></footer>
 </body>
 </html>
