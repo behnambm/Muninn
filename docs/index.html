@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f2f5f1">
-  <meta name="description" content="Muninn forwards selected incoming SMS from one Android phone to one paired Mac over Bluetooth, with on-device filtering and searchable Mac history.">
+  <meta name="theme-color" content="#06090b">
+  <meta name="description" content="Muninn forwards selected incoming SMS from one Android phone to one paired Mac over an encrypted Bluetooth link, with on-device filtering, per-sender blocking, and searchable Mac history.">
   <meta property="og:title" content="Muninn — selected SMS, on your Mac">
-  <meta property="og:description" content="A local-first Android-to-Mac SMS bridge over Bluetooth. No account or cloud relay.">
+  <meta property="og:description" content="A local-first Android-to-Mac SMS bridge over Bluetooth, encrypted in transit. No account or cloud relay.">
   <meta property="og:type" content="website">
   <title>Muninn — selected SMS, on your Mac</title>
   <link rel="icon" type="image/svg+xml" href="assets/crow.svg">
@@ -42,7 +42,15 @@
           <div class="hero-copy">
             <p class="eyebrow">A small bridge between two devices</p>
             <h1 id="hero-title">Your SMS,<br><em>on your Mac.</em></h1>
-            <p class="hero-lede">Muninn forwards selected incoming text messages from one Android phone to one paired Mac over Bluetooth. Filter on the phone; see messages in native Mac notifications and searchable history.</p>
+            <p class="hero-lede">Muninn forwards selected incoming text messages from one Android phone to one paired Mac over Bluetooth — encrypted in transit, filtered on the phone, and blocked by sender from the Mac.</p>
+            <div class="hero-terminal" aria-hidden="true">
+              <div class="term-bar"><span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span><span class="term-title">muninn · link</span></div>
+              <div class="term-body">
+                <div class="term-line"><span class="prompt">$</span> muninn --forward --otp</div>
+                <div class="term-line"><span class="ok">[ok]</span> paired · identity verified</div>
+                <div class="term-line"><span class="ok">[ok]</span> session <span class="cy">aes-256-gcm</span> · ready<span class="term-cursor"></span></div>
+              </div>
+            </div>
             <div class="hero-actions">
               <a class="button light" href="https://github.com/behnambm/Muninn/releases/latest/download/Muninn.dmg">
                 Download for Mac <span aria-hidden="true">↓</span>
@@ -55,8 +63,9 @@
               <li>Android 12+</li>
               <li>macOS 13+</li>
               <li>Bluetooth LE only</li>
+              <li class="hot">Encrypted in transit</li>
             </ul>
-            <p class="hero-scope">One phone ↔ one Mac · No account · No cloud relay</p>
+            <p class="hero-scope">one phone ↔ one mac · no account · no cloud relay</p>
           </div>
 
           <figure class="product-figure" aria-labelledby="mock-caption">
@@ -104,7 +113,10 @@
                   <article class="mac-message" aria-label="Illustrative sample SMS row">
                     <div class="mac-message-head"><strong>Example sender</strong><time>Sample</time></div>
                     <p>Illustrative message preview. The Mac history can search sender and message body.</p>
-                    <span class="sample-code">OTP · copy action</span>
+                    <div class="mac-actions">
+                      <span class="mac-action block">Block</span>
+                      <span class="mac-action code">Copy code</span>
+                    </div>
                   </article>
                 </div>
               </div>
@@ -132,7 +144,7 @@
             <span class="bridge-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m7 7 10 10-5 4V3l5 4L7 17"/><path d="m5 5 14 14M5 19 19 5"/></svg>
             </span>
-            <div><strong>Bluetooth LE</strong><span>Paired and authenticated</span></div>
+            <div><strong>Bluetooth LE</strong><span>Paired · authenticated · <span class="cy">encrypted</span></span></div>
           </div>
           <span class="bridge-arrow" aria-hidden="true">→</span>
           <div class="bridge-node">
@@ -183,7 +195,19 @@
             <span class="mini-tag">SQLite-backed history</span>
           </article>
           <article class="feature-card">
-            <span class="feature-number">06 / NATIVE</span>
+            <span class="feature-number">06 / ENCRYPTED</span>
+            <h3>Protected in transit</h3>
+            <p>Once paired, every SMS, acknowledgement and heartbeat is encrypted with AES-256-GCM under a per-session key derived from your pairing.</p>
+            <span class="mini-tag">AES-256-GCM</span>
+          </article>
+          <article class="feature-card">
+            <span class="feature-number">07 / BLOCK</span>
+            <h3>Block from the Mac</h3>
+            <p>One tap on a message blocks that sender on the phone — no need to reach for Android. Unblock later from the Filters tab.</p>
+            <span class="mini-tag">Per-sender block</span>
+          </article>
+          <article class="feature-card">
+            <span class="feature-number">08 / NATIVE</span>
             <h3>At home on both screens</h3>
             <p>Receive Mac notifications, manage pairing and connection diagnostics, and choose Light, Dark, or System appearance.</p>
             <span class="mini-tag">Android + macOS</span>
@@ -221,15 +245,15 @@
             <p>Muninn avoids a cloud account and internet relay, but the current transport and storage have important limits. The project documents these plainly.</p>
           </div>
           <div class="privacy-facts">
-            <div class="privacy-fact">
+            <div class="privacy-fact good">
               <strong>No account or cloud relay</strong>
               <p>SMS forwarding is intended to stay between the Android phone and its paired Mac over the local Bluetooth link.</p>
             </div>
-            <div class="privacy-fact">
+            <div class="privacy-fact good">
               <strong>Pairing is authenticated</strong>
               <p>The current flow uses explicit Mac approval and HMAC challenge-response when the saved pair reconnects.</p>
             </div>
-            <div class="privacy-fact">
+            <div class="privacy-fact good">
               <strong>Forwarded messages are encrypted in transit</strong>
               <p>After authentication, SMS records, acknowledgements and heartbeats are protected with AES-256-GCM under a per-session key.</p>
             </div>
