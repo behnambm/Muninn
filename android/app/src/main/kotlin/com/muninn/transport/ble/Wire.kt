@@ -162,6 +162,11 @@ internal object RecordCipher {
         } catch (_: Exception) { null }
     }
 
+    /** Bootstrap records may be plaintext only before an authenticated session exists. */
+    fun openInbound(key: ByteArray?, aad: ByteArray, framed: String): String? =
+        if (framed.startsWith(PREFIX)) key?.let { decrypt(it, aad, framed) }
+        else if (key == null) framed else null
+
     private fun hkdf(ikm: ByteArray, salt: ByteArray, info: ByteArray): ByteArray {
         val prk = hmac(salt, ikm)
         return hmac(prk, info + 1.toByte()) // L=32 needs only the first expansion block
@@ -202,7 +207,7 @@ internal class Lines {
         require(chunk.size in 1..20)
         for (b in chunk) when (val c = b.toInt()) {
             10 -> { require(partial.isNotEmpty()); add(partial.toString()); partial.clear() }
-            in 32..126 -> { require(partial.length < 128); partial.append(c.toChar()) }
+            in 32..126 -> { require(partial.length < 24576); partial.append(c.toChar()) }
             else -> throw IllegalArgumentException("Invalid record")
         }
     }

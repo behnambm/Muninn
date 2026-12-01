@@ -1,0 +1,18 @@
+[package]
+name = "muninn-noise-bridge"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[lib]
+name = "muninn_noise_bridge"
+crate-type = ["staticlib", "cdylib"]
+
+[features]
+default = []
+jni = ["dep:jni"]
+
+[dependencies]
+snow = { version = "=0.10.0", default-features = true }
+jni = { version = "0.21", optional = true }

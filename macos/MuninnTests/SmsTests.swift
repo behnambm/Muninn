@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 private final class PairingStore: PairStore {
     var record: PairRecord?
@@ -23,11 +24,15 @@ private final class SmsRecorder: SmsSink { var shown: [SmsMessage] = []; func sh
             let data = try! JSONSerialization.data(withJSONObject: obj)
             return "SMS " + data.base64EncodedString()
         }
-        func activate(_ s: Session, _ peer: UUID) {
+        func activate(_ s: Session, _ peer: UUID) -> SymmetricKey {
             let secret = String(repeating: "ab", count: 16)
             let record = "PAIR " + secret + " " + Data("Pixel 8".utf8).base64EncodedString()
             s.handle(record, from: peer); s.answer(s.prompt!.id, accept: true)
             let ticket = s.pendingOKID(for: peer)!; s.sentOK(to: peer, ticket: ticket)
+            return RecordCipher.deriveSessionKey(tokenHex: secret, androidNonceHex: nil, macNonceHex: nil)
+        }
+        func encryptedSms(_ record: String, key: SymmetricKey) -> String {
+            RecordCipher.encrypt(record, key: key, aad: RecordCipher.aadAndroidToMac)
         }
 
         // Session SMS routing: authenticate, then exercise ACK / REJECT / dedup / notifications.
@@ -39,36 +44,36 @@ private final class SmsRecorder: SmsSink { var shown: [SmsMessage] = []; func sh
 
         s.handle(smsLine(), from: a)
         check(lastReply() == "DENY" && recorder.shown.isEmpty, "unauthenticated SMS denied")
-        activate(s, a)
+        let sessionKey = activate(s, a)
         check(s.active == a, "activated")
 
         let id1 = UUID().uuidString
-        s.handle(smsLine(id: id1, sender: "Bank", body: "Your code is 123456", isOtp: true, otpCode: "123456"), from: a)
+        s.handle(encryptedSms(smsLine(id: id1, sender: "Bank", body: "Your code is 123456", isOtp: true, otpCode: "123456"), key: sessionKey), from: a)
         check(lastReply() == "ACK \(id1)" && recorder.shown.count == 1 && (try! messages.fetch(otpOnly: false, query: nil)).count == 1, "valid SMS acked, stored and shown")
 
-        s.handle(smsLine(id: id1, sender: "Bank", body: "Your code is 123456", isOtp: true, otpCode: "123456"), from: a)
+        s.handle(encryptedSms(smsLine(id: id1, sender: "Bank", body: "Your code is 123456", isOtp: true, otpCode: "123456"), key: sessionKey), from: a)
         check(lastReply() == "ACK \(id1)" && recorder.shown.count == 1, "duplicate acked without a second notification")
 
         s.handle(smsLine(), from: b)
         check(lastReply() == "DENY", "another peer cannot send SMS")
 
-        s.handle(smsLine(id: UUID().uuidString, v: 2), from: a)
+        s.handle(encryptedSms(smsLine(id: UUID().uuidString, v: 2), key: sessionKey), from: a)
         check(lastReply().hasPrefix("REJECT ") && lastReply().hasSuffix(" VERSION"), "version mismatch rejected")
 
-        s.handle(smsLine(id: UUID().uuidString, body: String(repeating: "x", count: 8001)), from: a)
+        s.handle(encryptedSms(smsLine(id: UUID().uuidString, body: String(repeating: "x", count: 8001)), key: sessionKey), from: a)
         check(lastReply().hasSuffix(" OVERSIZE"), "body over 8000 code points rejected")
 
-        s.handle(smsLine(id: "not-a-uuid"), from: a)
+        s.handle(encryptedSms(smsLine(id: "not-a-uuid"), key: sessionKey), from: a)
         check(lastReply().hasSuffix(" INVALID"), "invalid id rejected")
 
-        s.handle(smsLine(id: UUID().uuidString, body: ""), from: a)
+        s.handle(encryptedSms(smsLine(id: UUID().uuidString, body: ""), key: sessionKey), from: a)
         check(lastReply().hasSuffix(" INVALID"), "empty body rejected")
 
-        s.handle(smsLine(id: UUID().uuidString, receivedAt: Int64(Date().timeIntervalSince1970) - 32_000_000), from: a)
+        s.handle(encryptedSms(smsLine(id: UUID().uuidString, receivedAt: Int64(Date().timeIntervalSince1970) - 32_000_000), key: sessionKey), from: a)
         check(lastReply().hasSuffix(" INVALID"), "stale timestamp rejected")
 
         let id2 = UUID().uuidString
-        s.handle(smsLine(id: id2, sender: "Alice", body: "Hello", isOtp: false, otpCode: nil), from: a)
+        s.handle(encryptedSms(smsLine(id: id2, sender: "Alice", body: "Hello", isOtp: false, otpCode: nil), key: sessionKey), from: a)
         check(lastReply() == "ACK \(id2)" && recorder.shown.last?.otpCode == nil && recorder.shown.last?.isOtp == false, "plain SMS acked with no code")
 
         // RecordBuffer limit raised to 24576 bytes/record to fit base64-expanded encrypted frames.

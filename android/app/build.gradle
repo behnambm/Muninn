@@ -12,12 +12,13 @@ android {
     namespace 'com.muninn'
     compileSdk 36
     defaultConfig {
-        applicationId 'com.muninn'
+        applicationId 'com.behnam.muninn'
         minSdk 31
         targetSdk 36
-        versionCode 20
-        versionName '0.4.1'
+        versionCode 1000001
+        versionName '1.0.1'
         buildConfigField "String", "BUILD_DATE", "\"${new Date().format('yyyy-MM-dd HH:mm')}\""
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
     buildFeatures { buildConfig = true }
     compileOptions {
@@ -41,4 +42,21 @@ android {
     }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-dependencies { testImplementation 'junit:junit:4.13.2' }
+
+// Build the Rust Noise bridge and stage its native libraries into jniLibs.
+def buildNoiseBridge = tasks.register('buildNoiseBridge', Exec) {
+    def appDir = projectDir
+    commandLine 'bash', "$appDir/../build-noise-bridge.sh"
+}
+
+tasks.named('preBuild') { dependsOn buildNoiseBridge }
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.camera:camera-camera2:1.4.1'
+    implementation 'androidx.camera:camera-lifecycle:1.4.1'
+    implementation 'androidx.camera:camera-view:1.4.1'
+    implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+}

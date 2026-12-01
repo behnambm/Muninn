@@ -72,6 +72,12 @@ enum RecordCipher {
               let plain = try? AES.GCM.open(box, using: key, authenticating: aad) else { return nil }
         return String(data: plain, encoding: .utf8)
     }
+
+    /// Bootstrap records may be plaintext only before an authenticated session exists.
+    static func openInbound(_ framed: String, key: SymmetricKey?, aad: Data) -> String? {
+        if framed.hasPrefix(prefix) { guard let key else { return nil }; return decrypt(framed, key: key, aad: aad) }
+        return key == nil ? framed : nil
+    }
 }
 
 struct PairRecord: Codable, Equatable {
@@ -183,10 +189,86 @@ final class Session {
     /// Called with `(sender, success)` when Android replies to a block request with BLOCKED/BLOCK_FAILED.
     var blockResult: (String, Bool) -> Void = { _, _ in }
 
+    // QR-verified Noise pairing (parallel to the legacy `PAIR`/`PROBE`/`RESUME` flow).
+    private let noiseKeychain = NoiseKeychainStore()
+    private var noiseInvitation: PairInvitation?
+    private var noisePairing: MacPairing?
+    private var noisePeer: UUID?
+    private(set) var noiseIdentity: NoiseKeychainStore.Identity?
+    private(set) var noiseState: MacPairing.State = .idle
+    /// Invoked when a first-pair handshake is verified and the Mac must show the requesting phone.
+    var noiseApprovalRequested: ((Data) -> Void)?
+
+    var noiseActive: Bool { noisePairing?.state == .approved && noisePeer != nil }
+
+    /// Opens a fresh QR invitation and returns the QR text, or nil on identity/storage failure.
+    func beginNoisePairing() -> String? {
+        cancelNoisePairing()
+        do {
+            let identity = try noiseKeychain.loadOrCreateIdentity()
+            let invitation = PairInvitation()
+            guard let nonce = invitation.open() else { return nil }
+            let savedPeer = try noiseKeychain.loadSavedPeer()
+            noiseIdentity = identity
+            noiseInvitation = invitation
+            noisePeer = nil
+            noisePairing = MacPairing(identityPrivateKey: identity.privateKey,
+                                      identityPublicKey: identity.publicKey,
+                                      invitation: invitation, savedPeerKey: savedPeer)
+            noisePairing?.onApprovalRequested = { [weak self] _ in self?.changed() }
+            noiseState = .handshake
+            return QrPairPayload.encode(macPublicKey: identity.publicKey, invitation: nonce)
+        } catch {
+            trace("noise.identity_failed", nil, (error as NSError).code)
+            return nil
+        }
+    }
+
+    func cancelNoisePairing() {
+        noiseInvitation?.cancel()
+        noisePairing?.close()
+        noiseInvitation = nil; noisePairing = nil; noisePeer = nil; noiseState = .idle
+        changed()
+    }
+
+    func approveNoisePairing() {
+        guard let pairing = noisePairing, let peer = noisePeer, let frame = pairing.approve() else { return }
+        if let key = pairing.savedPeerKey { try? noiseKeychain.saveSavedPeer(key) }
+        noiseState = pairing.state
+        send(peer, PairingProtocol.frame(frame))
+        changed()
+    }
+
+    func declineNoisePairing() {
+        guard let pairing = noisePairing, let peer = noisePeer, let frame = pairing.decline() else { return }
+        noiseState = pairing.state
+        send(peer, PairingProtocol.frame(frame))
+        changed()
+    }
+
+    private func handleNoise(_ message: Data, from peer: UUID) {
+        guard let pairing = noisePairing else { trace("noise.no_invitation", peer, nil); return }
+        if noisePeer == nil { noisePeer = peer }
+        guard noisePeer == peer else { trace("noise.other_peer", peer, nil); return }
+        if let frame = pairing.onMessage(message) { send(peer, PairingProtocol.frame(frame)) }
+        noiseState = pairing.state
+    }
+
+    /// Route an application record decrypted from the Noise transport (SMS, block, heartbeat).
+    private func handleNoiseAppRecord(_ line: String, from peer: UUID) {
+        if line.hasPrefix("SMS ") { handleSms(line, from: peer); return }
+        if line.hasPrefix("BLOCKED ") || line.hasPrefix("BLOCK_FAILED ") { handleBlockResult(line, from: peer); return }
+        if line == "PING" { send(peer, "PONG"); return }
+        if line == "TEST" { notifications.showTest(); send(peer, "RECEIVED"); return }
+        trace("noise.unknown_record", peer, nil)
+    }
+
+
     /// Ask the active Android peer to add an EXACT sender block rule. Returns false when there is
     /// no authenticated session to carry the request.
     func requestBlock(_ sender: String) -> Bool {
-        guard let peer = active, !sender.isEmpty else { return false }
+        let peer = active ?? (noisePairing?.state == .approved ? noisePeer : nil)
+        guard let peer, !sender.isEmpty else { return false }
         send(peer, "BLOCK " + Data(sender.utf8).base64EncodedString())
         trace("block.requested", peer, nil)
         return true
@@ -194,17 +276,24 @@ final class Session {
 
     /// Encrypts an outgoing record once the session is authenticated; returns nil (caller sends
     /// plaintext) for the pre-auth OK/CHALLENGE and for any record sent before the key exists.
+    /// A QR-paired Noise session encrypts application records with Noise transport instead.
     func encryptOutgoing(_ record: String, to peer: UUID) -> String? {
+        // Pre-framed Noise messages (handshake / approval / deny / ready) are already ciphertext;
+        // never double-encrypt them.
+        if record.hasPrefix(PairingProtocol.framePrefix) { return record }
+        if let pairing = noisePairing, noisePeer == peer, pairing.state == .approved,
+           let frame = pairing.encrypt(Data(record.utf8)) {
+            return PairingProtocol.frame(frame)
+        }
         guard active == peer, let key = activeKey else { return nil }
         return RecordCipher.encrypt(record, key: key, aad: RecordCipher.aadMacToAndroid)
     }
 
-    /// Decrypts an incoming `E …` record; plaintext records pass through unchanged. A failed
-    /// authenticated record is answered with a plaintext DENY and dropped.
+    /// Authenticated links accept only encrypted records. Bootstrap plaintext is handled only before
+    /// this peer has an active session; an `E` frame without a session key is always rejected.
     private func decryptIncoming(_ line: String, from peer: UUID) -> String? {
-        guard line.hasPrefix(RecordCipher.prefix) else { return line }
-        guard active == peer, let key = activeKey,
-              let plain = RecordCipher.decrypt(line, key: key, aad: RecordCipher.aadAndroidToMac) else {
+        let key = active == peer ? activeKey : nil
+        guard let plain = RecordCipher.openInbound(line, key: key, aad: RecordCipher.aadAndroidToMac) else {
             trace("record.auth_failed", peer, nil); send(peer, "DENY"); return nil
         }
         return plain
@@ -236,6 +325,22 @@ final class Session {
     func handle(_ line: String, from peer: UUID) {
         defer { changed() }
         expire()
+        if line.hasPrefix(PairingProtocol.framePrefix) {
+            guard let message = PairingProtocol.unframe(line) else { trace("noise.malformed", peer, nil); return }
+            if let pairing = noisePairing, noisePeer == peer, pairing.state == .approved {
+                guard let plain = pairing.decrypt(message), let text = String(data: plain, encoding: .utf8) else {
+                    trace("record.auth_failed", peer, nil); return
+                }
+                handleNoiseAppRecord(text, from: peer)
+            } else {
+                handleNoise(message, from: peer)
+            }
+            return
+        }
+        // A peer engaged in a Noise pairing must not send plaintext/legacy records on the same link.
+        if noisePairing != nil, noisePeer == peer {
+            trace("record.auth_failed", peer, nil); return
+        }
         guard let line = decryptIncoming(line, from: peer) else { return }
         if storageError { trace("session.storage_unavailable", peer, nil); send(peer, "DENY"); return }
         if line.hasPrefix("SMS ") { handleSms(line, from: peer); return }
@@ -276,8 +381,12 @@ final class Session {
         if prompt != nil { trace("pair.approval_pending", peer, nil); send(peer, "BUSY"); return }
         prompt = PairPrompt(central: peer, model: incoming.model); candidate = incoming; promptExpires = clock() + 60; trace("pair.approval_requested", peer, nil)
     }
+    private func isAuthenticated(_ peer: UUID) -> Bool {
+        active == peer || (noisePairing?.state == .approved && noisePeer == peer)
+    }
+
     private func handleSms(_ line: String, from peer: UUID) {
-        guard active == peer else { send(peer, "DENY"); return }
+        guard isAuthenticated(peer) else { send(peer, "DENY"); return }
         let payload = line.dropFirst(4)
         guard let data = Data(base64Encoded: String(payload)),
               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -303,7 +412,7 @@ final class Session {
         }
     }
     private func handleBlockResult(_ line: String, from peer: UUID) {
-        guard active == peer else { send(peer, "DENY"); return }
+        guard isAuthenticated(peer) else { send(peer, "DENY"); return }
         let ok = line.hasPrefix("BLOCKED ")
         guard let sender = Self.blockArgument(line, verb: ok ? "BLOCKED" : "BLOCK_FAILED"), !sender.isEmpty else {
             trace("block.invalid", peer, nil); send(peer, "DENY"); return
@@ -339,14 +448,18 @@ final class Session {
         if awaitingOK?.peer == peer { awaitingOK = nil }
         if active == peer { active = nil; activeKey = nil }
         if prompt?.central == peer { prompt = nil; candidate = nil }
+        if noisePeer == peer { noisePairing?.reset(); noisePeer = nil; noiseState = noisePairing?.state ?? .idle }
         changed()
     }
     func reset() {
         challenges.removeAll(); expiredPeer = nil; awaitingOK = nil; active = nil; activeKey = nil; prompt = nil; candidate = nil
-        promptExpires = 0; activeExpires = 0; changed()
+        promptExpires = 0; activeExpires = 0
+        noiseInvitation?.cancel(); noisePairing?.close(); noiseInvitation = nil; noisePairing = nil; noisePeer = nil; noiseState = .idle
+        changed()
     }
     @discardableResult func revoke() -> Bool {
         trace("prune.started", nil, nil); prunePending = true; paired = nil; storageError = true; reset()
+        try? noiseKeychain.revokePeer()
         defer { changed() }
         do {
             try pruneGuard.setPending(true)

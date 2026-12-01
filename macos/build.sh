@@ -3,12 +3,21 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 arch="${ARCH:-$(uname -m)}"
-case "$arch" in arm64|x86_64) ;; *) echo 'ARCH must be arm64 or x86_64' >&2; exit 2;; esac
+case "$arch" in
+    arm64) rust_target=aarch64-apple-darwin ;;
+    x86_64) rust_target=x86_64-apple-darwin ;;
+    *) echo 'ARCH must be arm64 or x86_64' >&2; exit 2 ;;
+esac
 app="$PWD/build/Muninn.app"
 icon='../assets/Muninn.icns'
+noise_crate="$PWD/../protocol/noise-bridge"
+noise_lib="$noise_crate/target/$rust_target/release/libmuninn_noise_bridge.a"
 test -s "$icon" || { echo 'Required icon missing: assets/Muninn.icns' >&2; exit 1; }
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$PWD/build/module-cache"
-xcrun --sdk macosx swiftc -swift-version 5 -O -parse-as-library -target "${arch}-apple-macos13.0" -module-cache-path "$PWD/build/module-cache" -module-name Muninn Muninn/App/{Main,MenuBarIcon,MuninnTheme}.swift Muninn/Pairing/{Session,KeychainStore}.swift Muninn/Transport/BLE/{LinkState,ConnectionJournal,Peripheral}.swift Muninn/History/SQLiteMessageStore.swift Muninn/Notifications/{CodePattern,TestNotifications}.swift -lsqlite3 -o "$app/Contents/MacOS/Muninn"
+export MACOSX_DEPLOYMENT_TARGET=13.0
+export CARGO_TARGET_DIR="$noise_crate/target"
+cargo build --manifest-path "$noise_crate/Cargo.toml" --release --target "$rust_target"
+xcrun --sdk macosx swiftc -swift-version 5 -O -parse-as-library -target "${arch}-apple-macos13.0" -module-cache-path "$PWD/build/module-cache" -I "$noise_crate/include" -module-name Muninn Muninn/App/{Main,MenuBarIcon,MuninnTheme}.swift Muninn/Pairing/{Session,KeychainStore,QrPairPayload,PairInvitation,PairingProtocol,NoiseBridge,MacPairing,NoiseKeychainStore,QRCodeRenderer}.swift Muninn/Transport/BLE/{LinkState,ConnectionJournal,Peripheral}.swift Muninn/History/SQLiteMessageStore.swift Muninn/Notifications/{CodePattern,TestNotifications}.swift "$noise_lib" -lsqlite3 -lc -lm -liconv -o "$app/Contents/MacOS/Muninn"
 plutil -lint Info.plist
 install -m 644 Info.plist "$app/Contents/Info.plist"
 install -m 644 "$icon" "$app/Contents/Resources/Muninn.icns"

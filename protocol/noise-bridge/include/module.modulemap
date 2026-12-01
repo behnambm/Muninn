@@ -1,0 +1,4 @@
+module MuninnNoise {
+    header "muninn_noise.h"
+    export *
+}

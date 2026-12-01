@@ -42,7 +42,7 @@ fun main(args: Array<String>) {
                 if (packet == "LOST") return packet
                 val lines = parser.feed(Base64.getDecoder().decode(packet)); if (lines.isNotEmpty()) {
                     val wire = lines.single()
-                    return if (encrypted) RecordCipher.decrypt(checkNotNull(sessionKey), RecordCipher.AAD_MAC_TO_ANDROID, wire) ?: wire else wire
+                    return RecordCipher.openInbound(sessionKey, RecordCipher.AAD_MAC_TO_ANDROID, wire) ?: wire
                 }
             }
         }
@@ -54,6 +54,8 @@ fun main(args: Array<String>) {
             sessionKey = handshake.sessionKey
             return proof
         }
+        val untrustedKey = RecordCipher.deriveSessionKey(token, null, null)
+        check(exchange(RecordCipher.encrypt(untrustedKey, RecordCipher.AAD_ANDROID_TO_MAC, "TEST")) == "DENY")
         check(exchange(ResumeHandshake(token).probe()) == "UNPAIRED")
         air("LOSE_REPLY")
         check(exchange(Wire.pair(token, "Muninn آزمون")) == "LOST")
@@ -64,7 +66,9 @@ fun main(args: Array<String>) {
         check(ResumeHint.match(token, actualHint))
         send("AIR:HINT"); val nextHint = Base64.getDecoder().decode(replies.readLine())
         check(!actualHint.contentEquals(nextHint) && ResumeHint.match(token, nextHint))
-        val previousProof = resume(); check(exchange("TEST", encrypted = true) == "RECEIVED"); air("COUNTS", "1 1")
+        val previousProof = resume(); check(exchange("TEST", encrypted = true) == "RECEIVED")
+        check(exchange("TEST", encrypted = false) == "DENY") { "plaintext app record must not downgrade an authenticated session" }
+        air("COUNTS", "1 1")
         air("NEW_ADDRESS"); resume() // Missing unsubscribe on the Mac must not strand the rightful phone.
         check(exchange("PING", encrypted = true) == "PONG"); air("COUNTS", "1 1")
         air("RESTART")

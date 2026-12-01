@@ -46,6 +46,42 @@ import java.util.UUID
 class MainActivity : Activity() {
     private enum class Tab { SETTINGS, HOME, FILTERS }
 
+    private companion object { const val QR_SCAN_REQUEST = 4101 }
+
+    private fun startQrScanner() {
+        startActivityForResult(android.content.Intent(this, QrScannerActivity::class.java), QR_SCAN_REQUEST)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == QR_SCAN_REQUEST && resultCode == Activity.RESULT_OK && data != null) {
+            val macKey = data.getByteArrayExtra(QrScannerActivity.EXTRA_MAC_KEY)
+            val invitation = data.getByteArrayExtra(QrScannerActivity.EXTRA_INVITATION)
+            if (macKey == null || invitation == null) {
+                toast("QR scan returned no pairing data. Scan again.")
+                return
+            }
+            pendingQrMacKey = macKey
+            pendingQrInvitation = invitation
+            applyPendingQr()
+        }
+    }
+
+    /**
+     * Deliver a scanned QR pairing once the connection service is live. Opening the camera stops
+     * MainActivity, which can stop the background service (nothing is paired yet); the scan result
+     * then arrives while the previous service is torn down. Defer until the service is (re)bound.
+     */
+    private fun applyPendingQr() {
+        val macKey = pendingQrMacKey ?: return
+        val invitation = pendingQrInvitation ?: return
+        if (!::central.isInitialized || !bound) return
+        pendingQrMacKey = null
+        pendingQrInvitation = null
+        central.startQrPairing(macKey, invitation)
+    }
+
     private lateinit var central: Central
     private lateinit var root: LinearLayout
     private lateinit var container: FrameLayout
@@ -65,6 +101,8 @@ class MainActivity : Activity() {
     private var bound = false
     private var started = false
     private var notificationRequested = false
+    private var pendingQrMacKey: ByteArray? = null
+    private var pendingQrInvitation: ByteArray? = null
     private val notificationPermission = Manifest.permission.POST_NOTIFICATIONS
     private val bluetoothPermissions = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
     private val uiObserver: (Screen) -> Unit = { screen = it; render(it) }
@@ -76,6 +114,7 @@ class MainActivity : Activity() {
             bound = true
             central.observe(uiObserver)
             central.foreground(started)
+            applyPendingQr()
             // The Activity may have been stopped before this async connect landed; mirror that.
             if (!started && bound) { unbindService(connection); bound = false }
         }
@@ -646,6 +685,7 @@ class MainActivity : Activity() {
                 primaryButton(if (scanning) "Stop scan" else "Scan for Macs", s.stage in listOf(Stage.SCAN, Stage.IDLE, Stage.PAUSED)) {
                     if (scanning) central.stopScan() else permitted { central.scan() }
                 }
+                outlineButton("Scan Mac QR code", s.stage in listOf(Stage.SCAN, Stage.IDLE, Stage.PAUSED)) { startQrScanner() }
             } else {
                 primaryButton("Reconnect now", !blocked && s.stage in listOf(Stage.PAUSED, Stage.IDLE, Stage.SCAN, Stage.BACKOFF)) { permitted { central.reconnect() } }
                 if (!blocked && s.stage != Stage.PAUSED) outlineButton("Disconnect and pause retries") { central.disconnect() }

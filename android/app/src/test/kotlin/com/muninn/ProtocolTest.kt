@@ -30,7 +30,8 @@ class ProtocolTest {
     }
     @Test fun invalidBytesAndOverlongRecordsAreRejected() {
         for (bytes in listOf(byteArrayOf(-1),"OK\r\n".toByteArray(),ByteArray(21),byteArrayOf(10))) assertThrows(IllegalArgumentException::class.java) { Lines().feed(bytes) }
-        val lines = Lines(); repeat(6) { lines.feed("x".repeat(20).toByteArray()) }; assertThrows(IllegalArgumentException::class.java) { lines.feed("x".repeat(9).toByteArray()) }
+        val lines = Lines(); repeat(1228) { lines.feed("x".repeat(20).toByteArray()) }; lines.feed("x".repeat(16).toByteArray())
+        assertThrows(IllegalArgumentException::class.java) { lines.feed("x".toByteArray()) }
     }
     @Test fun onlyOkAllowsTestAndOneReceiptIsRequired() {
         val s = Session(); assertFalse(s.test()); assertEquals(Reply.ACCEPTED, s.reply("OK")); assertTrue(s.test()); assertFalse(s.test()); assertEquals(Reply.RECEIVED,s.reply("RECEIVED")); assertTrue(s.test())

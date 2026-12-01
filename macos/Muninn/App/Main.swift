@@ -31,6 +31,13 @@ struct DailyCount: Identifiable {
     var id: Date { day }
 }
 
+/// The single modal the Dashboard presents during QR pairing: first the QR code, then the
+/// approve/decline request once the phone has verified.
+enum PairingSheet: Identifiable {
+    case qr, approval
+    var id: Int { switch self { case .qr: return 0; case .approval: return 1 } }
+}
+
 final class DashboardModel: ObservableObject {
     let session: Session
     let radio: PeripheralServing
@@ -57,8 +64,23 @@ final class DashboardModel: ObservableObject {
     }
     @Published var blockedSenders: Set<String> = []
     @Published var blockFeedback = ""
+    @Published var pairingQrText: String?
+    @Published var pairingSheet: PairingSheet?
+    @Published private(set) var qrExpiry: Date?
     private var shownPrompt: UUID?
-    var isConnected: Bool { session.active != nil }
+    var isConnected: Bool { session.active != nil || session.noiseActive }
+    var pairedPhoneLabel: String {
+        if session.storageError { return "Unavailable" }
+        if session.noiseActive { return "QR-verified phone" }
+        if let model = session.paired?.model { return model }
+        return "None"
+    }
+    var canStartQrPairing: Bool {
+        if session.storageError || session.prunePending { return false }
+        if session.paired != nil || session.prompt != nil { return false }
+        if session.noiseActive || session.noiseState == .pendingApproval || session.noiseState == .handshake { return false }
+        return true
+    }
     init(session: Session, radio: PeripheralServing, notifications: NotificationServing, messages: MessageStore) {
         self.session = session; self.radio = radio; self.notifications = notifications; self.messages = messages
         self.theme = ThemeChoice(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
@@ -67,6 +89,16 @@ final class DashboardModel: ObservableObject {
         notifications.changed = { [weak self] in self?.objectWillChange.send() }
         session.changed = { [weak self] in
             guard let self else { return }; self.objectWillChange.send(); self.reloadHistory()
+            switch self.session.noiseState {
+            case .pendingApproval:
+                self.pairingSheet = .approval
+                self.pairingQrText = nil; self.qrExpiry = nil
+            case .handshake:
+                break // QR is still showing, waiting for the phone to scan.
+            case .approved, .denied, .failed, .idle:
+                self.pairingSheet = nil
+                self.pairingQrText = nil; self.qrExpiry = nil
+            }
             guard let p = self.session.prompt else { self.shownPrompt = nil; return }
             guard self.shownPrompt != p.id else { return }; self.shownPrompt = p.id
             self.present()
@@ -85,10 +117,43 @@ final class DashboardModel: ObservableObject {
             blockFeedback = "Phone not connected — connect it to block this sender."
         }
     }
+
+    func beginQrPairing() {
+        guard let text = session.beginNoisePairing() else {
+            pairingQrText = nil; pairingSheet = nil; return
+        }
+        pairingQrText = text
+        qrExpiry = Date().addingTimeInterval(PairInvitation.defaultLifetime)
+        pairingSheet = .qr
+    }
+
+    func cancelQrPairing() {
+        // Dismissing the QR sheet tears down the pairing only while the phone has not yet been
+        // verified. Once a phone has scanned and reached approval-pending (or the session is
+        // established), closing the QR window must leave the approve/decline prompt live.
+        if session.noiseState == .handshake || session.noiseState == .idle {
+            session.cancelNoisePairing()
+        }
+        pairingQrText = nil; qrExpiry = nil; pairingSheet = nil
+    }
+
+    func pairingSheetDismissed() {
+        // Fired when the pairing sheet is dismissed by any means (button or swipe). Only tear the
+        // pairing down if the phone has not yet been verified.
+        if session.noiseState == .handshake || session.noiseState == .idle {
+            session.cancelNoisePairing()
+        }
+        pairingQrText = nil; qrExpiry = nil
+    }
+
+    func approvePhone() { session.approveNoisePairing(); pairingSheet = nil }
+    func declinePhone() { session.declineNoisePairing(); pairingSheet = nil }
     var connectionText: String {
         if session.prunePending { return "Paused • prune incomplete" }
         if session.storageError { return "Keychain unavailable" }
         if session.active != nil { return "Connected • identity verified" }
+        if session.noiseActive { return "Connected • QR verified" }
+        if session.noiseState == .pendingApproval { return "Phone verified • approve to connect" }
         if session.paired != nil { return "Paired • waiting for phone" }
         return "Waiting for first pairing"
     }
@@ -97,10 +162,10 @@ final class DashboardModel: ObservableObject {
         if session.prunePending || session.storageError {
             return (palette.dangerContainer, palette.onDangerContainer)
         }
-        if session.active != nil {
+        if session.active != nil || session.noiseActive {
             return (palette.accentContainer, palette.onAccentContainer)
         }
-        if session.paired != nil {
+        if session.paired != nil || session.noiseState == .pendingApproval {
             return (palette.warningContainer, palette.onWarningContainer)
         }
         return (palette.surfaceVariant, palette.outline)
@@ -157,8 +222,13 @@ final class DashboardModel: ObservableObject {
     func copyConnectionStatus() {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
         let os = ProcessInfo.processInfo.operatingSystemVersion
-        let pairing = session.storageError ? "Keychain unavailable" : (session.paired == nil ? "unpaired" : "paired")
-        let state = session.active != nil ? "verified" : (session.prompt == nil ? "waiting" : "awaiting approval")
+        let pairing: String
+        if session.storageError { pairing = "Keychain unavailable" }
+        else if session.noiseActive { pairing = "qr-paired" }
+        else if session.noiseState == .pendingApproval { pairing = "qr-pending" }
+        else if session.paired != nil { pairing = "paired" }
+        else { pairing = "unpaired" }
+        let state = session.active != nil || session.noiseActive ? "verified" : (session.prompt == nil ? "waiting" : "awaiting approval")
         let report = "Muninn Mac \(version) | macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)\nBluetooth: \(radio.diagnosticState)\nPairing: \(pairing)\nSession: \(state)"
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(report, forType: .string)
     }
@@ -240,7 +310,15 @@ private struct HomeView: View {
                 Spacer(minLength: 0)
             }
             LabeledContent("Bluetooth", value: model.radio.status).foregroundStyle(palette.textPrimary)
-            LabeledContent("Paired phone", value: model.session.storageError ? "Unavailable" : (model.session.paired?.model ?? "None")).foregroundStyle(palette.textPrimary)
+            LabeledContent("Paired phone", value: model.pairedPhoneLabel).foregroundStyle(palette.textPrimary)
+            if model.canStartQrPairing {
+                Button { model.beginQrPairing() } label: {
+                    Label("Pair with QR code", systemImage: "qrcode")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(palette.accent)
+            }
         }
         .muninnCard(palette)
     }
@@ -438,6 +516,73 @@ private struct MessagesSection: View {
     }
 }
 
+struct PairingQrView: View {
+    @ObservedObject var model: DashboardModel
+    let palette: MuninnPalette
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Pair with QR code").font(.title2.bold()).foregroundStyle(palette.textPrimary)
+            if let text = model.pairingQrText, let qr = QRCodeRenderer.image(for: text, scale: 8) {
+                Image(nsImage: qr)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 220, height: 220)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
+            } else {
+                Text("Could not generate the QR code.").foregroundStyle(palette.textSecondary)
+            }
+            Text("In Muninn on your Android phone, tap Scan Mac QR code and point it at this code.")
+                .font(.callout)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 280)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = Int(model.qrExpiry?.timeIntervalSince(context.date) ?? 0)
+                Text("Expires in \(max(remaining, 0))s")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(remaining > 10 ? palette.textSecondary : palette.error)
+            }
+            Button("Cancel") { model.cancelQrPairing() }
+                .buttonStyle(.bordered)
+        }
+        .padding(24)
+        .frame(width: 320)
+        .background(palette.background)
+    }
+}
+
+struct NoiseApprovalView: View {
+    @ObservedObject var model: DashboardModel
+    let palette: MuninnPalette
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Pairing request").font(.title2.bold()).foregroundStyle(palette.textPrimary)
+            Text("A phone scanned your QR code and verified its identity.")
+                .font(.callout)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(palette.textPrimary)
+            Text("Only approve if you just started pairing on this phone.")
+                .font(.caption)
+                .foregroundStyle(palette.textSecondary)
+                .multilineTextAlignment(.center)
+            HStack {
+                Button("Decline") { model.declinePhone() }.buttonStyle(.bordered)
+                Button("Approve phone") { model.approvePhone() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(palette.accent)
+            }
+        }
+        .padding(24)
+        .frame(width: 320)
+        .background(palette.background)
+    }
+}
+
 struct Dashboard: View {
     @ObservedObject var model: DashboardModel
     @Environment(\.colorScheme) private var colorScheme
@@ -459,6 +604,12 @@ struct Dashboard: View {
         }
         .frame(width: 560, height: 540)
         .background(palette.background)
+        .sheet(item: $model.pairingSheet, onDismiss: { model.pairingSheetDismissed() }) { sheet in
+            switch sheet {
+            case .qr: PairingQrView(model: model, palette: palette)
+            case .approval: NoiseApprovalView(model: model, palette: palette)
+            }
+        }
         .alert("Prune connection on this Mac?", isPresented: $model.confirmPrune) {
             Button("Cancel", role: .cancel) {}; Button("Prune connection", role: .destructive) { model.prune() }
         } message: { Text("This disconnects Muninn, cancels pending requests, and deletes this Mac’s saved phone pairing. Notifications and history are kept. Prune Muninn on the phone too, then pair again.") }

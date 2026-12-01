@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.*
 import com.muninn.pairing.*
+import com.muninn.noise.*
 import com.muninn.delivery.DeliveryCoordinator
 import com.muninn.filtering.FilterRule
 import com.muninn.filtering.MatchType
@@ -18,6 +19,7 @@ import com.muninn.storage.SettingKeys
 import com.muninn.storage.SqliteSmsStore
 import java.util.UUID
 import java.util.WeakHashMap
+import java.util.Base64
 import com.muninn.transport.ble.Field.*
 import com.muninn.transport.ble.TraceEvent as E
 
@@ -28,6 +30,7 @@ internal interface Central {
     fun observe(update: ((Screen) -> Unit)?); fun unobserve(update: ((Screen) -> Unit)); var onBackgroundIdle: () -> Unit
     fun foreground(visible: Boolean); fun environmentChanged()
     fun scan(); fun stopScan(); fun pair(mac: Mac); fun reconnect(); fun disconnect(); fun prune(); fun test(); fun smsArrived(); fun close()
+    fun startQrPairing(macPublicKey: ByteArray, invitation: ByteArray)
 }
 
 /** Main-looper owned. Activity recreation swaps only the view; Bluetooth objects never retain an Activity. */
@@ -39,7 +42,7 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
         val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         val permissions = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
     }
-    private enum class Mode { NEW, DIRECT, CANDIDATE }
+    private enum class Mode { NEW, DIRECT, CANDIDATE, QRPAIR }
     private val trace = ConnectionTrace(System::currentTimeMillis, SystemClock::elapsedRealtime)
     private var attempt = 0L
     private var lastScanAttempt = 0L
@@ -92,6 +95,10 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
     private var cachedSchema = false
     private var handshake: ResumeHandshake? = null
     private var sessionKey: ByteArray? = null
+    private var qrPairing: PhonePairing? = null
+    private var qrMacKey: ByteArray? = null
+    private var qrInvitation: ByteArray? = null
+    private val noiseIdentityStore by lazy { NoiseIdentityStore(context) }
     private var pairRetries = 0
     private val maxPairRetries = 2
     private var autoFailures = 0
@@ -245,7 +252,7 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
                             val mac = Mac(addr,r.scanRecord?.deviceName ?: r.device.name ?: "Muninn Mac")
                             devices[addr] = r.device
                             if (nearby.put(addr,mac) != mac) changed = true
-                        }; if (changed) publish(); autoPairExact()
+                        }; if (changed) publish(); autoPairExact(); autoQrPair()
                     } catch (_: SecurityException) { scanFailed(Fault.PERMISSION,"Nearby devices permission was revoked.") }
                 } }
                 override fun onScanFailed(errorCode: Int) { handler.post { if (scanning === this) { log(E.SCAN_FAILURE) { n(STATUS,errorCode); e(STATUS_NAME,TraceCodes.scan(errorCode)) }; scanFailed(Fault.SCAN_CALLBACK_FAILED,"Android scanner returned error $errorCode.") } } }
@@ -267,6 +274,16 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
         val mac = nearby[target] ?: return
         autoPairTarget = null
         pair(mac)
+    }
+
+    /** QR pairing does not know the Mac address up front; connect the first discovered Muninn Mac. */
+    private fun autoQrPair() {
+        if (qrMacKey == null) return
+        val mac = nearby.values.firstOrNull() ?: return
+        cancelTask(); endScan()
+        pairRetries = 0
+        pause(false); hint = ""
+        open(mac, Mode.QRPAIR)
     }
     private fun finishScan() {
         endScan()
@@ -292,6 +309,61 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
         }
         pairRetries = 0
         pause(false); hint=""; cancelTask(); endScan(); open(mac,Mode.NEW)
+    }
+
+    /** Begin QR-verified pairing: scan, connect to the first Muninn Mac, and run Noise XK. */
+    override fun startQrPairing(macPublicKey: ByteArray, invitation: ByteArray) {
+        log(E.QR_PAIR_START) { b(SAVED, saved != null); e(STAGE, stage); b(RETURNED, allowed() && saved == null && gatt == null) }
+        if (!allowed() || saved != null || gatt != null) return
+        qrMacKey = macPublicKey.copyOf(); qrInvitation = invitation.copyOf()
+        autoPairTarget = null; hint = ""; cancelTask(); endScan()
+        startScan()
+    }
+
+    private fun handleNoiseFrame(g: BluetoothGatt, received: String) {
+        val pairing = qrPairing
+        val message = PairingProtocol.unframe(received) ?: return fail(Fault.INVALID_RECORD, "Malformed Noise frame.")
+        if (pairing == null) return fail(Fault.INVALID_RECORD, "Unexpected Noise frame.")
+        if (pairing.state == PhonePairing.State.CONFIRMED) {
+            // Authenticated Noise transport carries application records.
+            val plain = pairing.decryptIncoming(message) ?: return fail(Fault.INVALID_RECORD, "Noise record could not be authenticated.")
+            handleAuthenticatedRecord(g, String(plain, Charsets.US_ASCII))
+            return
+        }
+        val outgoing = pairing.advance(message)
+        if (outgoing != null) beginFrame(g, Symbol.NOISE, PairingProtocol.frame(outgoing))
+        when (pairing.state) {
+            PhonePairing.State.CONFIRMED -> { persistNoisePeer(); ready("Connected • QR pairing verified") }
+            PhonePairing.State.DENIED -> fail(Fault.PAIR_DENIED, "Mac declined pairing.")
+            PhonePairing.State.FAILED -> fail(Fault.INVALID_RECORD, "QR pairing handshake failed.")
+            else -> {}
+        }
+    }
+
+    private fun handleAuthenticatedRecord(g: BluetoothGatt, line: String) {
+        Wire.parseAck(line)?.let { id ->
+            if (stage == Stage.SENDING) { delivery.onAck(id); if (!delivery.isBusy) ready("Connected • message delivered") }
+            return
+        }
+        Wire.parseReject(line)?.let { r ->
+            if (stage == Stage.SENDING) { delivery.onReject(r.id); if (!delivery.isBusy) ready("Connected • message rejected (${r.code})") }
+            return
+        }
+        Wire.parseBlock(line)?.let { sender -> blockSender(g, sender); return }
+        if (line == "PONG") { ready("Connected • link verified"); return }
+        if (line == "RECEIVED") { ready("Connected • Mac confirmed the test message"); return }
+        fail(Fault.UNEXPECTED_RECORD, "Unexpected authenticated record.")
+    }
+
+    private var qrConfirmed = false
+
+    private fun persistNoisePeer() {
+        val key = qrMacKey ?: return
+        // Store the pinned, XK-authenticated Mac public key separately from the legacy token store.
+        prefs.edit().putString("noise_peer", Base64.getEncoder().encodeToString(key)).commit()
+        qrConfirmed = true
+        qrInvitation = null; qrMacKey = null
+        // Keep qrPairing alive: it holds the authenticated Noise transport for SMS/ACK.
     }
     private fun open(mac: Mac, kind: Mode) {
         attempt=trace.begin(kind==Mode.NEW); log(E.SELECT) { e(MODE,kind); if (mac.address in devices) n(SCAN_ID,lastScanAttempt); advertisedLabel(advertised[mac.address]) }
@@ -325,6 +397,7 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
             log(E.SERVICES_CALLBACK) { b(Field.SERVICE,service!=null); b(RX_WRITE,input!=null && input.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0); b(TX_NOTIFY,output!=null && output.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0); b(Field.CCCD,output?.getDescriptor(CCCD)!=null); b(HINT_READ,service?.getCharacteristic(HINT)?.let { it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0 }==true) }
             if (code != 0 || input == null || output == null || input.properties and BluetoothGattCharacteristic.PROPERTY_WRITE == 0 || output.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0) return@event fail(Fault.MISSING_SERVICE_OR_CAPABILITIES,"Muninn service or characteristics missing; check Mac app version.")
             rx=input; tx=output
+            if (mode == Mode.QRPAIR) { subscribe(g); return@event }
             val ch=service.getCharacteristic(HINT)
             if (ch == null && mayProbeCachedService(mode==Mode.DIRECT,g.device.address==saved?.address,g.device.bondState==BluetoothDevice.BOND_BONDED)) {
                 // The OS may retain the 0.1 GATT schema after updating both apps. Only the saved,
@@ -347,6 +420,15 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
                 val peer = try { recovery.prepare(mac.address,mac.name,Wire::newToken) } catch (_: Exception) { return@event storageFailure() }
                 saved=peer; set(Stage.APPROVAL,"Approve the new phone in Muninn on your Mac"); deadline(75_000)
                 beginFrame(g,Symbol.PAIR,Wire.pair(peer.token,"${Build.MANUFACTURER} ${Build.MODEL}"))
+            } else if (mode == Mode.QRPAIR) {
+                val identity = noiseIdentityStore.loadOrCreate() ?: return@event storageFailure()
+                val macKey = checkNotNull(qrMacKey); val invitation = checkNotNull(qrInvitation)
+                val pairing = PhonePairing(RealNoiseCrypto)
+                qrPairing = pairing
+                val msg1 = pairing.beginFirstPair(identity.privateKey, macKey, invitation)
+                if (pairing.state == PhonePairing.State.FAILED) return@event fail(Fault.INVALID_RECORD, "QR pairing handshake could not start.")
+                set(Stage.APPROVAL,"Verifying the Mac from your QR code…"); deadline(75_000)
+                beginFrame(g,Symbol.NOISE,PairingProtocol.frame(msg1))
             } else {
                 val flow = ResumeHandshake(checkNotNull(saved).token); handshake=flow; set(Stage.PROBE,"Authenticating the saved Mac…"); deadline(8_000); beginFrame(g,Symbol.PROBE,flow.probe())
             }
@@ -392,10 +474,9 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
         }
     }
     private fun record(g: BluetoothGatt,received: String) {
-        val line = if (received.startsWith(RecordCipher.PREFIX)) {
-            sessionKey?.let { RecordCipher.decrypt(it, RecordCipher.AAD_MAC_TO_ANDROID, received) }
-                ?: return fail(Fault.INVALID_RECORD, "Encrypted reply could not be authenticated.")
-        } else received
+        if (received.startsWith(PairingProtocol.FRAME_PREFIX)) { handleNoiseFrame(g, received); return }
+        val line = RecordCipher.openInbound(sessionKey, RecordCipher.AAD_MAC_TO_ANDROID, received)
+            ?: return fail(Fault.INVALID_RECORD, "Reply was not authenticated or used a legacy plaintext record.")
         Wire.parseAck(line)?.let { id ->
             if (stage == Stage.SENDING) { delivery.onAck(id); if (!delivery.isBusy) ready("Connected • message delivered") }
             return
@@ -437,7 +518,12 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
     }
     private fun beginFrame(g: BluetoothGatt,type: Symbol,line: String) {
         frameType=type; chunkNumber=0; log(E.FRAME_TX) { e(TYPE,type) }
-        val wire = sessionKey?.let { RecordCipher.encrypt(it, RecordCipher.AAD_ANDROID_TO_MAC, line) } ?: line
+        val wire = when {
+            qrConfirmed && qrPairing?.state == PhonePairing.State.CONFIRMED ->
+                PairingProtocol.frame(qrPairing!!.encryptOutgoing(line.toByteArray(Charsets.US_ASCII))
+                    ?: return fail(Fault.INVALID_RECORD, "Noise transport unavailable."))
+            else -> sessionKey?.let { RecordCipher.encrypt(it, RecordCipher.AAD_ANDROID_TO_MAC, line) } ?: line
+        }
         send(g,writes.begin(wire))
     }
     private fun send(g: BluetoothGatt,bytes: ByteArray) {
@@ -478,6 +564,7 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
         handler.removeCallbacks(timeout); handler.removeCallbacks(heartbeat)
         val old=gatt; gatt=null; if(old!=null){ runCatching { old.disconnect() }; runCatching { old.close() } }
         target=null; mode=null; rx=null; tx=null; handshake=null; sessionKey=null; cachedSchema=false; writes=Outbox(); lines=Lines()
+        qrPairing?.close(); qrPairing=null; qrConfirmed=false; qrInvitation=null; qrMacKey=null
     }
     private fun storageFailure() {
         log(E.STORAGE_FAILURE) { e(STAGE,stage) }; trace.pinFailure()

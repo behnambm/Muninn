@@ -39,6 +39,15 @@ class RecordCipherTest {
         assertEquals("57ad842573f567696778852350ea7accab4a269d", hex(sealed))
     }
 
+    @Test fun authenticatedDecoderRejectsPlaintextDowngradeAndPreAuthCiphertext() {
+        val key = RecordCipher.deriveSessionKey(token, androidNonce, macNonce)
+        val framed = RecordCipher.encrypt(key, RecordCipher.AAD_MAC_TO_ANDROID, "ACK 00000000-0000-0000-0000-000000000001")
+        assertEquals("ACK 00000000-0000-0000-0000-000000000001", RecordCipher.openInbound(key, RecordCipher.AAD_MAC_TO_ANDROID, framed))
+        assertNull(RecordCipher.openInbound(key, RecordCipher.AAD_MAC_TO_ANDROID, "ACK 00000000-0000-0000-0000-000000000001"))
+        assertEquals("OK", RecordCipher.openInbound(null, RecordCipher.AAD_MAC_TO_ANDROID, "OK"))
+        assertNull(RecordCipher.openInbound(null, RecordCipher.AAD_MAC_TO_ANDROID, framed))
+    }
+
     @Test fun roundTripAndTamperFailClosed() {
         val key = RecordCipher.deriveSessionKey(token, androidNonce, macNonce)
         val framed = RecordCipher.encrypt(key, RecordCipher.AAD_ANDROID_TO_MAC, "SMS secret payload")
