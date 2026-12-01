@@ -14,24 +14,12 @@ enum CodePatternType: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// A user-configurable code definition, persisted in UserDefaults.
+/// A user-configurable code definition. Persistence belongs to the preferences adapter.
 struct CodePattern: Codable, Equatable {
     var type: CodePatternType
     var pattern: String
 
     static let defaultPattern = CodePattern(type: .regex, pattern: #"(?<!\p{Nd})[0-9]{6}(?!\p{Nd})"#)
-    static let userDefaultsKey = "codePattern"
-
-    static func load() -> CodePattern {
-        guard let data = UserDefaults.standard.data(forKey: userDefaultsKey),
-              let decoded = try? JSONDecoder().decode(CodePattern.self, from: data) else { return defaultPattern }
-        return decoded
-    }
-    func save() {
-        if let data = try? JSONEncoder().encode(self) {
-            UserDefaults.standard.set(data, forKey: Self.userDefaultsKey)
-        }
-    }
 }
 
 /// Detects the code that a `CodePattern` describes. Regex uses capture group 1 when present,

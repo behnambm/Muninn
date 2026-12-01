@@ -1,149 +1,6 @@
 import Foundation
 import CryptoKit
 
-/// The text nonce and role are authenticated verbatim; the saved key is decoded, not UTF-8 hex.
-enum ResumeProof {
-    enum Role: String { case server, client }
-    static func bytes(_ hex: Substring, count: Int) -> Data? {
-        let ascii = Array(hex.utf8)
-        guard ascii.count == count * 2 else { return nil }
-        func nibble(_ b: UInt8) -> UInt8? { switch b { case 48...57: return b-48; case 97...102: return b-87; default: return nil } }
-        var result = Data(); result.reserveCapacity(count)
-        for i in stride(from: 0, to: ascii.count, by: 2) {
-            guard let hi = nibble(ascii[i]), let lo = nibble(ascii[i+1]) else { return nil }; result.append(hi * 16 + lo)
-        }
-        return result
-    }
-    static func hex<D: Sequence>(_ data: D) -> String where D.Element == UInt8 { data.map { String(format: "%02x", $0) }.joined() }
-    static func nonce() -> String { SymmetricKey(size: .bits128).withUnsafeBytes { hex($0) } }
-    static func input(_ role: Role, _ android: String, _ mac: String) -> Data { Data("muninn-resume-v1|\(role.rawValue)|\(android)|\(mac)".utf8) }
-    static func tag(_ role: Role, _ android: String, _ mac: String, key: Data) -> String {
-        hex(HMAC<SHA256>.authenticationCode(for: input(role, android, mac), using: SymmetricKey(data: key)))
-    }
-    /// A fresh unlinkable discovery hint avoids bonding unrelated Macs. Never grants authorization.
-    static func hint(key: Data, nonce: Data) -> Data {
-        precondition(nonce.count == 8)
-        let tag = HMAC<SHA256>.authenticationCode(for: Data(("muninn-hint-v1|" + hex(nonce)).utf8), using: SymmetricKey(data: key))
-        return Data([1]) + nonce + Data(tag.prefix(8))
-    }
-    static func verifyClient(_ tag: Substring, android: String, mac: String, key: Data) -> Bool {
-        guard let raw = bytes(tag, count: 32) else { return false }
-        return HMAC<SHA256>.isValidAuthenticationCode(raw, authenticating: input(.client, android, mac), using: SymmetricKey(data: key))
-    }
-}
-
-/// Application-layer AEAD for the post-authentication BLE session.
-/// AES-256-GCM with a per-session key derived from the pairing secret and resume nonces via
-/// HKDF-SHA256. Direction-bound AAD prevents a frame from one side being reflected as valid for the
-/// other. Wire form: `E <base64( nonce12 || ciphertext || tag16 )>`.
-enum RecordCipher {
-    static let prefix = "E "
-    static let aadAndroidToMac = Data("muninn-record-v1|android->mac".utf8)
-    static let aadMacToAndroid = Data("muninn-record-v1|mac->android".utf8)
-    private static let info = Data("muninn-session-v1".utf8)
-
-    /// Resume supplies both nonces; first pairing supplies neither (salt is 32 zero bytes).
-    static func deriveSessionKey(tokenHex: String, androidNonceHex: String?, macNonceHex: String?) -> SymmetricKey {
-        guard let ikm = ResumeProof.bytes(Substring(tokenHex), count: 16) else { return SymmetricKey(size: .bits256) }
-        var salt = Data(count: 32)
-        if let a = androidNonceHex, let m = macNonceHex,
-           let aBytes = ResumeProof.bytes(Substring(a), count: 16),
-           let mBytes = ResumeProof.bytes(Substring(m), count: 16) {
-            salt = mBytes + aBytes
-        }
-        let prk = HMAC<SHA256>.authenticationCode(for: ikm, using: SymmetricKey(data: salt))
-        let okm = HMAC<SHA256>.authenticationCode(for: info + Data([1]), using: SymmetricKey(data: prk))
-        return SymmetricKey(data: okm)
-    }
-
-    static func encrypt(_ record: String, key: SymmetricKey, aad: Data) -> String {
-        let nonce = AES.GCM.Nonce() // fresh random 96-bit nonce
-        let box = try! AES.GCM.seal(Data(record.utf8), using: key, nonce: nonce, authenticating: aad)
-        let raw = nonce.withUnsafeBytes { Data($0) } + box.ciphertext + box.tag
-        return prefix + raw.base64EncodedString()
-    }
-
-    /// Returns nil on any malformed, oversized, or tampered input (never throws).
-    static func decrypt(_ framed: String, key: SymmetricKey, aad: Data) -> String? {
-        guard framed.hasPrefix(prefix) else { return nil }
-        guard let raw = Data(base64Encoded: String(framed.dropFirst(prefix.count))), raw.count >= 28 else { return nil }
-        guard let nonce = try? AES.GCM.Nonce(data: Data(raw.prefix(12))),
-              let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: Data(raw.dropFirst(12).dropLast(16)), tag: Data(raw.suffix(16))),
-              let plain = try? AES.GCM.open(box, using: key, authenticating: aad) else { return nil }
-        return String(data: plain, encoding: .utf8)
-    }
-
-    /// Bootstrap records may be plaintext only before an authenticated session exists.
-    static func openInbound(_ framed: String, key: SymmetricKey?, aad: Data) -> String? {
-        if framed.hasPrefix(prefix) { guard let key else { return nil }; return decrypt(framed, key: key, aad: aad) }
-        return key == nil ? framed : nil
-    }
-}
-
-struct PairRecord: Codable, Equatable {
-    let secret: String
-    let model: String
-}
-protocol PairStore {
-    func load() throws -> PairRecord?
-    func save(_ record: PairRecord) throws
-    func revoke() throws
-}
-/// This flag contains no credential. It prevents an interrupted deletion from restoring trust.
-protocol PruneGuard: AnyObject {
-    var pending: Bool { get }
-    func setPending(_ value: Bool) throws
-}
-final class MemoryPruneGuard: PruneGuard {
-    private(set) var pending = false
-    func setPending(_ value: Bool) throws { pending = value }
-}
-protocol TestNotificationSink { func showTest() }
-
-/// A received SMS, persisted on the Mac before the ACK. Contents must never be logged.
-struct SmsMessage: Codable, Identifiable, Equatable {
-    let id: String
-    let sender: String
-    let body: String
-    let receivedAt: Int64
-    let deliveredAt: Int64
-    let isOtp: Bool
-    let otpCode: String?
-}
-protocol SmsSink { func show(_ message: SmsMessage) }
-protocol MessageStore {
-    func insert(_ m: SmsMessage) throws -> Bool
-    func fetch(otpOnly: Bool, query: String?) throws -> [SmsMessage]
-    func delete(id: String) throws
-    func clearAll() throws
-}
-/// In-memory store for tests and the interop harness; not used by the shipping app.
-final class InMemoryMessageStore: MessageStore {
-    private var rows: [String: SmsMessage] = [:]
-    func insert(_ m: SmsMessage) throws -> Bool {
-        if rows[m.id] != nil { return false }
-        rows[m.id] = m; return true
-    }
-    func fetch(otpOnly: Bool, query: String?) throws -> [SmsMessage] {
-        let q = query?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return rows.values.sorted { $0.deliveredAt > $1.deliveredAt }.filter { m in
-            if otpOnly && !m.isOtp { return false }
-            if let q, !q.isEmpty {
-                if !m.sender.lowercased().contains(q) && !m.body.lowercased().contains(q) { return false }
-            }
-            return true
-        }
-    }
-    func delete(id: String) throws { rows.removeValue(forKey: id) }
-    func clearAll() throws { rows.removeAll() }
-}
-
-struct PairPrompt: Identifiable {
-    let id = UUID()
-    let central: UUID
-    let model: String
-}
-
 /// Single-threaded session coordinator. A subscription alone never authenticates a central.
 final class Session {
     // Only static reason codes may cross this boundary. Never pass wire fields or error descriptions.
@@ -301,7 +158,7 @@ final class Session {
 
     private let pruneGuard: PruneGuard
     private(set) var prunePending: Bool
-    init(store: PairStore, notifications: TestNotificationSink, pruneGuard: PruneGuard = MemoryPruneGuard(), trace: @escaping (StaticString, UUID?, Int?) -> Void = { _, _, _ in }, clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }, messages: MessageStore = InMemoryMessageStore(), smsSink: SmsSink? = nil) {
+    init(store: PairStore, notifications: TestNotificationSink, pruneGuard: PruneGuard = MemoryPruneGuard(), trace: @escaping (StaticString, UUID?, Int?) -> Void = { _, _, _ in }, clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }, messages: MessageStore, smsSink: SmsSink? = nil) {
         self.store = store; self.notifications = notifications; self.clock = clock; self.trace = trace
         self.pruneGuard = pruneGuard; self.prunePending = pruneGuard.pending
         self.messages = messages; self.smsSink = smsSink
@@ -468,25 +325,5 @@ final class Session {
             try pruneGuard.setPending(false)
             prunePending = false; storageError = false; trace("prune.complete", nil, nil); return true
         } catch { trace("prune.failed", nil, (error as NSError).code); return false }
-    }
-}
-
-/// A malformed/oversize record is discarded through its newline, not parsed as a suffix.
-struct RecordBuffer {
-    // Plaintext records stay ≤16384 bytes; an encrypted SMS record is ≤21887 bytes on the wire, so
-    // the reassembly cap is raised to fit the base64-expanded AEAD frame.
-    static let limit = 24576
-    private var bytes: [UInt8] = []
-    var pendingBytes: Int { bytes.count }
-    private var dropping = false
-    mutating func append(_ chunk: Data, emit: (String?) -> Void) {
-        for byte in chunk {
-            if byte == 10 {
-                emit(dropping ? nil : String(decoding: bytes, as: UTF8.self)); bytes.removeAll(keepingCapacity: true); dropping = false
-            } else if !dropping {
-                if !(32...126).contains(byte) || bytes.count >= Self.limit { dropping = true; bytes.removeAll(keepingCapacity: true) }
-                else { bytes.append(byte) }
-            }
-        }
     }
 }

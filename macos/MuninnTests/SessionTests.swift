@@ -15,7 +15,7 @@ private final class Sink: TestNotificationSink { var calls = 0; func showTest() 
         func check(_ condition: @autoclosure () -> Bool, _ message: String, line: Int = #line) {
             if !condition() { fatalError("line \(line): \(message)") }; checks += 1
         }
-        let a = UUID(), b = UUID(), store = Store(), sink = Sink(), s = Session(store: store, notifications: sink)
+        let a = UUID(), b = UUID(), store = Store(), sink = Sink(), s = Session(store: store, notifications: sink, messages: InMemoryMessageStore())
         let secret = String(repeating: "ab", count: 16), record = "PAIR " + secret + " " + Data("Google Pixel 8".utf8).base64EncodedString()
         var replies: [(UUID, String)] = []; s.send = { replies.append(($0, $1)) }
         func reply(_ peer: UUID, _ value: String) -> Bool { replies.last?.0 == peer && replies.last?.1 == value }
@@ -34,11 +34,11 @@ private final class Sink: TestNotificationSink { var calls = 0; func showTest() 
         let encryptedTest = RecordCipher.encrypt("TEST", key: firstSessionKey, aad: RecordCipher.aadAndroidToMac)
         s.handle(encryptedTest, from: a); check(reply(a, "RECEIVED") && sink.calls == 1, "encrypted active TEST")
         s.reset(); s.handle("TEST", from: a); check(reply(a, "DENY"), "power loss clears authentication")
-        let restarted = Session(store: store, notifications: sink); restarted.send = { replies.append(($0, $1)) }
+        let restarted = Session(store: store, notifications: sink, messages: InMemoryMessageStore()); restarted.send = { replies.append(($0, $1)) }
         restarted.handle(record.replacingOccurrences(of: "ab", with: "aa"), from: b); check(reply(b, "DENY") && restarted.prompt == nil, "different credential rejected")
         restarted.handle(record, from: b); check(reply(b, "DENY") && restarted.active == nil && restarted.prompt == nil, "legacy raw-token reconnect is not allowed")
         restarted.revoke(); check(store.record == nil && restarted.active == nil, "revoke removes credential and active session")
-        store.fail = true; let locked = Session(store: store, notifications: sink); locked.send = { replies.append(($0, $1)) }; locked.handle(record, from: a); check(locked.storageError && locked.prompt == nil && reply(a, "DENY"), "locked storage fails closed")
+        store.fail = true; let locked = Session(store: store, notifications: sink, messages: InMemoryMessageStore()); locked.send = { replies.append(($0, $1)) }; locked.handle(record, from: a); check(locked.storageError && locked.prompt == nil && reply(a, "DENY"), "locked storage fails closed")
         for bad in [record.uppercased(), "PAIR abc QQ==", "PAIR \(secret) Cg==", "PAIR \(secret) !!!!", "PAIR \(secret) /w==", "PAIR \(secret) QQ== extra"] { check(Session.parsePair(bad) == nil, "reject malformed pairing") }
         var input = RecordBuffer(), lines: [String?] = []; let wire = Data((record + "\nTEST\n").utf8)
         for i in stride(from: 0, to: wire.count, by: 20) { input.append(wire[i..<min(i+20, wire.count)]) { lines.append($0) } }
@@ -66,11 +66,11 @@ private final class Sink: TestNotificationSink { var calls = 0; func showTest() 
         check(RecordCipher.openInbound("SMS cleartext", key: sessionKey, aad: RecordCipher.aadAndroidToMac) == nil, "authenticated inbound decoder rejects plaintext")
         check(RecordCipher.openInbound(sealed, key: nil, aad: RecordCipher.aadAndroidToMac) == nil, "pre-auth inbound decoder rejects encrypted app record")
         check(RecordCipher.openInbound("OK", key: nil, aad: RecordCipher.aadAndroidToMac) == "OK", "pre-auth inbound decoder permits bootstrap reply")
-        let passthrough = Session(store: Store(), notifications: sink)
+        let passthrough = Session(store: Store(), notifications: sink, messages: InMemoryMessageStore())
         check(passthrough.encryptOutgoing("N AAAA", to: a) == "N AAAA", "pre-framed Noise record is never double-encrypted")
         var tampered = Data(base64Encoded: String(sealed.dropFirst(2)))!; tampered[20] ^= 0xFF
         check(RecordCipher.decrypt("E " + tampered.base64EncodedString(), key: sessionKey, aad: RecordCipher.aadAndroidToMac) == nil, "tampered ciphertext fails closed")
-        let durable = Store(); var t = 0.0; let secure = Session(store: durable, notifications: sink, clock: { t })
+        let durable = Store(); var t = 0.0; let secure = Session(store: durable, notifications: sink, clock: { t }, messages: InMemoryMessageStore())
         secure.send = { replies.append(($0, $1)) }; let c = UUID()
         secure.handle("PROBE " + android, from: a); check(reply(a, "UNPAIRED") && secure.prompt == nil, "unknown Mac never prompts on probe")
         check(secure.discoveryHint() == Data([0]), "unpaired hint"); check(locked.discoveryHint() == nil, "inaccessible storage fails closed")
@@ -117,7 +117,7 @@ private final class Sink: TestNotificationSink { var calls = 0; func showTest() 
         secure.revoke(); check(secure.discoveryHint() == Data([0]), "revocation clears discovery hint and proofs")
 
         let local = Store(), guardFlag = MemoryPruneGuard()
-        let offline = Session(store: local, notifications: sink, pruneGuard: guardFlag)
+        let offline = Session(store: local, notifications: sink, pruneGuard: guardFlag, messages: InMemoryMessageStore())
         check(offline.revoke() && offline.revoke(), "offline prune of already unpaired Mac is idempotent")
         offline.handle(record, from: a); let stalePrompt = offline.prompt!.id
         check(offline.revoke(), "prune before approval without a saved credential")
@@ -128,7 +128,7 @@ private final class Sink: TestNotificationSink { var calls = 0; func showTest() 
         check(!offline.revoke() && offline.prunePending && guardFlag.pending && offline.storageError, "locked Keychain deletion is not success")
         offline.sentOK(to: a, ticket: queuedOK); check(offline.active == nil && offline.paired == nil && offline.discoveryHint() == nil, "stale completion after failed deletion is inert")
         local.fail = false; offline.reloadPairing(); check(offline.storageError && local.record == previous, "normal reload cannot resurrect pending deletion")
-        let relaunched = Session(store: local, notifications: sink, pruneGuard: guardFlag); relaunched.send = { replies.append(($0,$1)) }
+        let relaunched = Session(store: local, notifications: sink, pruneGuard: guardFlag, messages: InMemoryMessageStore()); relaunched.send = { replies.append(($0,$1)) }
         relaunched.handle("PROBE " + android, from: a); check(reply(a,"DENY") && relaunched.discoveryHint() == nil, "failed prune remains closed after restart")
         local.ignoreDelete = true; check(!relaunched.revoke() && guardFlag.pending, "successful return without actual deletion is detected")
         local.ignoreDelete = false; check(relaunched.revoke() && !guardFlag.pending && local.record == nil && !relaunched.storageError, "explicit retry verifies deletion and unblocks receiver")
@@ -161,7 +161,7 @@ private final class Sink: TestNotificationSink { var calls = 0; func showTest() 
         let retry = radio.id; radio.sleep(); check(!radio.accepts(retry) && !radio.accepts(radio.id), "sleep cancels outstanding retry")
         radio.wake(); check(radio.accepts(radio.id) && !radio.accepts(retry), "wake creates fresh epoch")
         // Block request: Mac -> Android BLOCK <b64-sender>, Android -> BLOCKED / BLOCK_FAILED.
-        let blockSession = Session(store: Store(), notifications: sink)
+        let blockSession = Session(store: Store(), notifications: sink, messages: InMemoryMessageStore())
         var blockReplies: [(UUID, String)] = []; blockSession.send = { blockReplies.append(($0, $1)) }
         var blockResults: [(String, Bool)] = []; blockSession.blockResult = { blockResults.append(($0, $1)) }
         check(blockSession.requestBlock("09120000000") == false && blockReplies.isEmpty, "block requires an active session")

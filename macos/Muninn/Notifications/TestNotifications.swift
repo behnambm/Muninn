@@ -65,7 +65,7 @@ final class TestNotifications: NSObject, NotificationServing, SmsSink, UNUserNot
     private(set) var status = "Checking authorization…" { didSet { changed() } }
 
     override convenience init() {
-        self.init(platform: SystemNotifications(), detector: ConfigurableCodeDetector(pattern: CodePattern.load())) { code in
+        self.init(platform: SystemNotifications(), detector: ConfigurableCodeDetector(pattern: .defaultPattern)) { code in
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.setString(code, forType: .string)
