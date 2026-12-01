@@ -9,8 +9,11 @@ import com.muninn.storage.SmsRecord
 import com.muninn.storage.SmsStats
 import com.muninn.storage.SmsStatus
 import com.muninn.storage.SmsStore
+import com.muninn.transport.ble.Stage
+import com.muninn.transport.ble.canTransmitQueuedSms
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeliveryCoordinatorTest {
@@ -49,18 +52,27 @@ class DeliveryCoordinatorTest {
     private fun record(id: String, receivedAt: Long) =
         SmsRecord(id, "Bank", "body-$id", receivedAt, false, null, SmsStatus.QUEUED, 0, receivedAt, null, null)
 
-    @Test fun drainsOneAtATimeAndAcksThenSendsNext() {
-        val store = MemoryStore().apply { insert(record("a", 1)); insert(record("b", 2)) }
+    @Test fun drainsNextQueuedRecordWhileCentralRemainsInSendingStage() {
+        val store = MemoryStore().apply { insert(record("a", 1)); insert(record("b", 2)); insert(record("c", 3)) }
         val sent = mutableListOf<String>()
-        val c = DeliveryCoordinator(store, clock = { 100L }, transmit = { sent.add(it) })
+        var stage = Stage.READY
+        val c = DeliveryCoordinator(store, clock = { 100L }, transmit = { line ->
+            assertTrue("the active delivery stage must permit its next queued frame", canTransmitQueuedSms(stage, writesBusy = false))
+            sent.add(line)
+            stage = Stage.SENDING
+        })
         c.start()
         assertEquals(1, sent.size); assertEquals("a", c.inFlightId)
         c.onAck("a")
         assertEquals(2, sent.size); assertEquals("b", c.inFlightId)
-        c.onAck("b")
-        assertFalse(c.isBusy); assertEquals(2, sent.size)
+        c.onReject("b")
+        assertEquals(3, sent.size); assertEquals("c", c.inFlightId)
+        c.onAck("c")
+        assertFalse(c.isBusy); assertEquals(3, sent.size)
         assertEquals(SmsStatus.ACKNOWLEDGED, store.rows.first { it.id == "a" }.status)
         assertFalse(store.rows.any { it.status == SmsStatus.QUEUED })
+        assertFalse(canTransmitQueuedSms(Stage.SENDING, writesBusy = true))
+        assertFalse(canTransmitQueuedSms(Stage.APPROVAL, writesBusy = false))
     }
 
     @Test fun rejectIsPermanentAndMovesOn() {

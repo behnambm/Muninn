@@ -24,6 +24,11 @@ import com.muninn.transport.ble.Field.*
 import com.muninn.transport.ble.TraceEvent as E
 
 internal enum class Stage { IDLE, PERMISSION, RADIO, STORAGE, PAUSED, SCAN, BACKOFF, CONNECT, SERVICES, HINT, SECURE, APPROVAL, PROBE, RESUME, READY, SENDING, PING, TEST }
+
+/** The queue may synchronously start its next record from ACK handling before Central returns to READY. */
+internal fun canTransmitQueuedSms(stage: Stage, writesBusy: Boolean): Boolean =
+    !writesBusy && (stage == Stage.READY || stage == Stage.SENDING)
+
 internal data class Screen(val stage: Stage, val status: String, val hint: String, val nearby: List<Mac>, val paired: Mac?, val provisional: Boolean, val diagnosticFailure: String, val smsPending: Int)
 internal interface Central {
     fun copyableLogs(): String; fun pairClick(mac: Mac); fun permissionEvent(result: Boolean); fun bondChanged(device: BluetoothDevice?, previous: Int, current: Int)
@@ -541,7 +546,7 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
     }
     private fun transmitSms(line: String) {
         val g=gatt ?: return
-        if (stage != Stage.READY || writes.busy) return
+        if (!canTransmitQueuedSms(stage, writes.busy)) return
         set(Stage.SENDING,"Sending message…"); deadline(20_000)
         try { beginFrame(g,Symbol.SMS,line) } catch (_: SecurityException) { fail(Fault.PERMISSION,"Bluetooth permission lost.") } catch (_: IllegalStateException) { fail(Fault.ILLEGAL_STATE,"Bluetooth write failed.") }
     }
