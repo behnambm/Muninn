@@ -36,6 +36,7 @@ internal interface Central {
     fun foreground(visible: Boolean); fun environmentChanged()
     fun scan(); fun stopScan(); fun pair(mac: Mac); fun reconnect(); fun disconnect(); fun prune(); fun test(); fun smsArrived(); fun close()
     fun startQrPairing(macPublicKey: ByteArray, invitation: ByteArray)
+    fun sendLiveSms(payload: SmsPayload)
 }
 
 /** Main-looper owned. Activity recreation swaps only the view; Bluetooth objects never retain an Activity. */
@@ -111,7 +112,12 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
     private var writes = Outbox(); private var lines = Lines()
     private val smsStore = SqliteSmsStore(context)
     private val autoConnect get() = smsStore.setting(SettingKeys.AUTO_CONNECT, "false") == "true"
-    private val delivery = DeliveryCoordinator(smsStore, transmit = ::transmitSms, trace = { log(it) })
+    private val delivery = DeliveryCoordinator(
+        smsStore,
+        queueEnabled = { smsStore.setting(SettingKeys.SMS_QUEUE_ENABLED, "true") != "false" },
+        transmit = ::transmitSms,
+        trace = { log(it) }
+    )
     private var task: Runnable? = null
     private val timeout = Runnable { log(E.TIMEOUT) { e(STAGE,stage) }; fail(Fault.TIMEOUT,if (stage == Stage.SECURE) "Mac did not confirm the reply subscription in time." else "Mac did not reply in time.") }
     private val scanTimeout = Runnable { finishScan() }
@@ -563,6 +569,12 @@ internal class AndroidCentral(private val context: Context, store: PeerStore) : 
         catch (_: IllegalStateException) { fail(Fault.ILLEGAL_STATE, "Bluetooth write failed.") }
     }
     override fun smsArrived() { if (stage == Stage.READY && gatt != null && !writes.busy) delivery.start() }
+
+    override fun sendLiveSms(payload: SmsPayload) {
+        if (gatt == null || !allowed() || stage != Stage.READY || writes.busy) return
+        // Queue-disabled messages are not persisted or retried; they are sent only on this live link.
+        delivery.sendLive(payload)
+    }
     private fun clearLink() {
         log(E.CLEANUP) { e(STAGE,stage); b(ATTACHED,gatt!=null) }
         delivery.onLinkLost()

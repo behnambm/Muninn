@@ -14,13 +14,22 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import com.muninn.R
 import com.muninn.ingestion.ACTION_SMS_INGESTED
+import com.muninn.ingestion.ACTION_SMS_LIVE_ONLY
+import com.muninn.ingestion.EXTRA_SMS_BODY
+import com.muninn.ingestion.EXTRA_SMS_ID
+import com.muninn.ingestion.EXTRA_SMS_IS_OTP
+import com.muninn.ingestion.EXTRA_SMS_OTP_CODE
+import com.muninn.ingestion.EXTRA_SMS_RECEIVED_AT
+import com.muninn.ingestion.EXTRA_SMS_SENDER
 import com.muninn.pairing.PrivatePeerStore
 import com.muninn.storage.SqliteSmsStore
 import com.muninn.transport.ble.AndroidCentral
 import com.muninn.transport.ble.Central
 import com.muninn.transport.ble.Screen
+import com.muninn.transport.ble.SmsPayload
 import com.muninn.transport.ble.Stage
 import com.muninn.ui.MainActivity
 
@@ -49,7 +58,26 @@ class MuninnService : Service() {
 
     private val smsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == ACTION_SMS_INGESTED) central.smsArrived()
+            when (intent.action) {
+                ACTION_SMS_INGESTED -> central.smsArrived()
+                ACTION_SMS_LIVE_ONLY -> {
+                    val id = intent.getStringExtra(EXTRA_SMS_ID) ?: return
+                    val sender = intent.getStringExtra(EXTRA_SMS_SENDER) ?: return
+                    val body = intent.getStringExtra(EXTRA_SMS_BODY) ?: return
+                    val receivedAt = intent.getLongExtra(EXTRA_SMS_RECEIVED_AT, -1L)
+                    if (receivedAt < 0) return
+                    central.sendLiveSms(
+                        SmsPayload(
+                            id = id,
+                            sender = sender,
+                            body = body,
+                            receivedAt = receivedAt,
+                            isOtp = intent.getBooleanExtra(EXTRA_SMS_IS_OTP, false),
+                            otpCode = intent.getStringExtra(EXTRA_SMS_OTP_CODE)
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -68,7 +96,8 @@ class MuninnService : Service() {
             foregrounded = false
             stopSelf()
         }
-        registerDynamicReceiver(smsReceiver, IntentFilter(ACTION_SMS_INGESTED))
+        val smsFilter = IntentFilter(ACTION_SMS_INGESTED).apply { addAction(ACTION_SMS_LIVE_ONLY) }
+        registerDynamicReceiver(smsReceiver, smsFilter, exported = false)
         registerDynamicReceiver(bluetoothReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         receiverRegistered = true
     }
@@ -102,8 +131,11 @@ class MuninnService : Service() {
     // (connected, delivering, or reconnecting after a range drop), unless the user paused it or
     // the radio/permission/storage is blocked. This covers BACKOFF/CONNECT/etc. so the Handler
     // backoff timer can fire during Doze and the phone can reconnect while locked.
-    private fun shouldMaintain(screen: Screen): Boolean =
-        screen.paired != null && screen.stage !in setOf(Stage.PAUSED, Stage.PERMISSION, Stage.RADIO, Stage.STORAGE)
+    private fun shouldMaintain(screen: Screen): Boolean {
+        val hasLiveSession = screen.stage in setOf(Stage.READY, Stage.SENDING, Stage.PING, Stage.TEST)
+        val hasConnectionToMaintain = screen.paired != null || hasLiveSession
+        return hasConnectionToMaintain && screen.stage !in setOf(Stage.PAUSED, Stage.PERMISSION, Stage.RADIO, Stage.STORAGE)
+    }
 
     // Doze sleeps the CPU even with a foreground service, which stops the 30s heartbeat Handler,
     // lets the Mac's 120s lease expire, and then blocks SMS delivery while the screen is off.
@@ -151,8 +183,8 @@ class MuninnService : Service() {
         super.onDestroy()
     }
 
-    private fun registerDynamicReceiver(receiver: BroadcastReceiver, filter: IntentFilter) {
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-        else registerReceiver(receiver, filter)
+    private fun registerDynamicReceiver(receiver: BroadcastReceiver, filter: IntentFilter, exported: Boolean = true) {
+        val flags = if (exported) ContextCompat.RECEIVER_EXPORTED else ContextCompat.RECEIVER_NOT_EXPORTED
+        ContextCompat.registerReceiver(this, receiver, filter, flags)
     }
 }

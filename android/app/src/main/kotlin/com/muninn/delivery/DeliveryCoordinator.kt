@@ -16,39 +16,59 @@ internal class DeliveryCoordinator(
     private val store: SmsStore,
     private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
     private val trace: (TraceEvent) -> Unit = {},
+    private val queueEnabled: () -> Boolean = { true },
     private val transmit: (String) -> Unit
 ) {
     var inFlightId: String? = null
         private set
+    private var inFlightQueued = false
 
     val isBusy get() = inFlightId != null
 
     fun start() {
-        if (inFlightId != null) return
+        if (inFlightId != null || !queueEnabled()) return
         val next = store.nextQueued(clock()) ?: return
         store.markSending(next.id)
         inFlightId = next.id
+        inFlightQueued = true
         trace(TraceEvent.SMS_SEND)
         transmit(Wire.sms(next.toPayload()))
     }
 
+    /** Send one newly arrived SMS without persisting it or retrying it if the link is unavailable. */
+    fun sendLive(payload: SmsPayload): Boolean {
+        if (inFlightId != null) return false
+        inFlightId = payload.id
+        inFlightQueued = false
+        trace(TraceEvent.SMS_SEND)
+        transmit(Wire.sms(payload))
+        return true
+    }
+
     fun onLinkLost() {
-        inFlightId?.let { store.requeue(it); trace(TraceEvent.SMS_REQUEUE) }
+        val id = inFlightId
+        if (id != null && inFlightQueued) {
+            store.requeue(id)
+            trace(TraceEvent.SMS_REQUEUE)
+        }
         inFlightId = null
+        inFlightQueued = false
     }
 
     fun onAck(id: String) {
         if (inFlightId != id) return
-        store.acknowledge(id, clock())
+        if (inFlightQueued) store.acknowledge(id, clock())
         inFlightId = null
+        inFlightQueued = false
         trace(TraceEvent.SMS_ACK)
         start()
     }
 
     fun onReject(id: String) {
         if (inFlightId != id) return
-        store.reject(id)
+        if (inFlightQueued) store.reject(id)
         inFlightId = null
+        inFlightQueued = false
         trace(TraceEvent.SMS_REJECT)
         start()
     }

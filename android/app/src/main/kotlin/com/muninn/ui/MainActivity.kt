@@ -429,6 +429,36 @@ class MainActivity : Activity() {
         caption("Last resort: only after repeated failed reconnect attempts, this resets the pairing and asks your Mac to approve a fresh one.")
     }
 
+    private fun LinearLayout.smsQueueToggle() {
+        val enabled = store.setting(SettingKeys.SMS_QUEUE_ENABLED, "true") != "false"
+        val row = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56); setPadding(dp(4), dp(8), dp(4), dp(8))
+        }
+        val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(TextView(this@MainActivity).apply {
+            text = "SMS queue"; textSize = 15f; setTextColor(palette.textPrimary); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        })
+        col.addView(TextView(this@MainActivity).apply {
+            text = if (enabled) "Store accepted SMS until the Mac reconnects and acknowledges them."
+            else "Send only new SMS while already connected. Offline SMS are not stored."
+            textSize = 12f; setTextColor(palette.textSecondary)
+        })
+        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(Switch(this@MainActivity).apply {
+            isChecked = enabled
+            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(palette.accent, palette.outline))
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(withAlpha(palette.accent, 110), withAlpha(palette.outline, 80)))
+            setOnCheckedChangeListener { _, checked ->
+                store.setSetting(SettingKeys.SMS_QUEUE_ENABLED, if (checked) "true" else "false")
+                if (checked && ::central.isInitialized) central.smsArrived()
+                refresh()
+            }
+        })
+        addView(row)
+        caption("Turning the queue off pauses the backlog; a message already in progress may finish. Turn it back on to resume queued SMS.")
+    }
+
     private fun LinearLayout.statusPill(stage: Stage, status: String): LinearLayout {
         val (bg, dotColor, textColor) = statusPalette(stage)
         val pill = LinearLayout(this@MainActivity).apply {
@@ -739,6 +769,10 @@ class MainActivity : Activity() {
             divider()
             settingRow("OTP detection", otpModeLabel(store.otpMode())) { showOtpDialog() }
             divider()
+            smsQueueToggle()
+            val queued = store.pendingCount()
+            dangerButton("Clear queued SMS ($queued)…", enabled = queued > 0) { showClearQueueDialog() }
+            divider()
             settingRow("Queue retention", retentionLabel(store.retentionDays())) { showRetentionDialog() }
             divider()
             settingRow("Theme", themeLabel()) { showThemeDialog() }
@@ -1041,6 +1075,19 @@ class MainActivity : Activity() {
                 store.setSetting(SettingKeys.RETENTION_DAYS, when (which) { 0 -> "7"; 1 -> "30"; else -> "-1" })
                 d.dismiss(); refresh()
             }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showClearQueueDialog() {
+        val queued = store.pendingCount()
+        if (queued == 0) return
+        AlertDialog.Builder(this, dialogTheme()).setTitle("Clear queued SMS?")
+            .setMessage("Remove all $queued pending SMS from this phone? Delivered history is kept. A message already being sent may still reach your Mac.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Clear queue") { _, _ ->
+                val removed = store.clearPendingQueue()
+                refresh()
+                toast("Cleared $removed queued SMS")
+            }.show()
     }
 
     private fun showThemeDialog() {

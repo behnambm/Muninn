@@ -10,7 +10,7 @@ Muninn forwards incoming SMS from one Android phone to one paired Mac over Bluet
 - **Per-number logic** — for a specific number, "send only if the body contains a template" (e.g. `Your code is …`) or "block if the body contains …".
 - **Background + auto-connect** — the phone keeps the Bluetooth link and SMS forwarding alive when the app is closed (a foreground service, only while connected); an optional **Auto-connect** toggle keeps retrying and, as a last resort after repeated failures, resets the pairing and re-pairs.
 - **Local OTP detection** — rule-based (no cloud): highlights likely codes, and an "OTP only" mode forwards only codes (explicit allow-list senders still always forward).
-- **Offline queue** — accepted messages persist on the phone, survive restarts, and deliver on reconnect; 7-day retention by default (configurable to 30 days or indefinite).
+- **Configurable SMS queue** — enabled by default, accepted messages persist on the phone and deliver on reconnect; retention is 7 days by default (configurable to 30 days or indefinite). Turn it off for live-only forwarding: SMS are sent only while connected, and offline messages are not stored. Existing queued messages stay paused until the queue is re-enabled or cleared.
 - **Searchable Mac history** — SQLite-backed, survives relaunch; search sender/body, filter OTPs, delete one or clear all.
 - **Copyable codes** — six-digit codes (with leading zeros) are copyable from the notification or the history list.
 - **Light / Dark / System theme** on both apps.
@@ -27,7 +27,7 @@ Muninn forwards incoming SMS from one Android phone to one paired Mac over Bluet
 Three bottom tabs:
 
 - **Home** (center) — connection status with a colored indicator, statistics (queued, delivered, rejected, OTP, total), an **Auto-connect** toggle on the paired Mac, plus scan/reconnect and the test message.
-- **Settings** (left, cog) — permissions (Nearby devices + SMS), default filtering mode, OTP mode, retention, theme, and diagnostics.
+- **Settings** (left, cog) — permissions (Nearby devices + SMS), default filtering mode, OTP mode, SMS Queue toggle, queue retention, clear-queue action, theme, and diagnostics.
 - **Filters** (right) — block numbers, per-number body logic ("send only if contains…" / "block if contains…"), and sender allow rules.
 
 ## Troubleshooting

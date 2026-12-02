@@ -153,24 +153,22 @@ It must not override sender-block rules, and it must not override an explicit se
 
 Responsibilities:
 
-- Persist accepted messages.
-- Track queue status and attempts.
-- Apply expiration policy.
-- Provide pending messages to the delivery coordinator.
-- On a valid acknowledgement, clear that row's message body and OTP code rather than deleting the row; retain it as a minimal metadata record (id, sender, status, timestamps).
+- When the **SMS Queue** setting is enabled (default), persist accepted messages, track status/attempts, apply expiration, and provide pending messages to the delivery coordinator.
+- When disabled, do not persist accepted message content; route each newly received SMS to a one-shot send only if an authenticated link is already ready. Otherwise drop it rather than retaining it for later.
+- Keep existing pending rows paused while queueing is disabled; resume them if re-enabled. An explicit clear action removes only pending `QUEUED`/`SENDING` rows.
+- On a valid queued-message acknowledgement, clear that row's body and OTP code rather than deleting it; retain minimal metadata (id, sender, status, timestamps).
 
-Room is the persistence boundary. Queue state must survive process termination and device restart.
+SQLite is the persistence boundary. Enabled queue state must survive process termination and device restart; live-only messages are never recoverable after a failed send.
 
 #### Delivery coordinator
 
 Responsibilities:
 
-- Coordinate pending-message delivery.
-- Send messages through the selected transport.
-- Process acknowledgements.
-- Retry failed deliveries.
-- Avoid duplicate concurrent sends for the same item.
-- Resume after reconnection or process restart.
+- Drain persisted messages only while queueing is enabled.
+- Support a one-shot live send that is tracked in memory for ACK handling but is never stored or requeued.
+- Process acknowledgements and move to the next queued message only when queueing remains enabled.
+- Retry queued failures and avoid duplicate concurrent sends; live-only sends are dropped on link loss.
+- Resume persisted work after reconnection or process restart.
 
 Use bounded exponential backoff with jitter. Do not busy-loop.
 
@@ -440,8 +438,10 @@ Pairing while an existing pairing is active is rejected; the user must revoke th
 - SMS ingestion.
 - Filtering rules and their evaluation.
 - OTP classification.
-- Pending outbound messages.
-- Queue expiration.
+- The SMS Queue preference.
+- Pending outbound messages when queueing is enabled.
+- Queue expiration and explicit pending-queue clearing.
+- Live-only forwarding for new messages when queueing is disabled.
 
 Default queue retention is seven days. The user may select indefinite retention. Successfully acknowledged messages have their content (body, OTP code) cleared and are retained only as minimal metadata rows; they are not deleted outright.
 
@@ -460,7 +460,7 @@ Background behavior is a major technical risk and must be validated early.
 
 ### Android
 
-- SMS receiver performs minimal work and persists accepted messages.
+- The SMS receiver performs minimal work; it persists accepted messages only when queueing is enabled, otherwise it issues a one-shot live-send event that is dropped if no link is ready.
 - Use WorkManager for deferred/recoverable work where appropriate.
 - Use supported companion-device and foreground-service mechanisms for an active connected-device session where required.
 - Do not rely on an always-running process.

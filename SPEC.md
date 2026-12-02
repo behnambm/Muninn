@@ -199,16 +199,14 @@ An explicit sender block always wins over OTP classification. An explicit sender
 
 ### 4.4 Queue and offline behavior
 
-- Accepted messages are persisted on Android before delivery.
-- The queue survives process termination and device restart.
-- Messages remain queued while the Mac is disconnected.
-- On reconnection, the Mac requests or resumes pending delivery.
-- Android clears a message's content from its outbound queue row only after receiving a valid acknowledgement; the row itself is kept as minimal metadata rather than deleted.
-- Failed or interrupted delivery is retried.
-- Queue expiration defaults to seven days.
-- Users may configure a different retention period, including indefinite retention.
-- Expired, unacknowledged messages are deleted according to the configured retention policy.
-- Successfully acknowledged messages have their content cleared from the Android outbound queue (§6.1); the metadata row is not deleted.
+The Android **SMS Queue** setting defaults to enabled.
+
+- **Queue enabled:** accepted messages are persisted before delivery, survive process termination and device restart, remain pending while the Mac is disconnected, and resume automatically on reconnect. Delivery is at-least-once; the Mac deduplicates by stable message ID.
+- Android clears a queued message's content only after a valid acknowledgement; the row remains as minimal delivery metadata (§6.1).
+- Failed or interrupted queued delivery is retried.
+- Queue expiration defaults to seven days. Users may choose 30 days or indefinite retention; expired, unacknowledged messages are removed according to that policy.
+- **Queue disabled:** accepted SMS are not written to the outbound queue. A newly received message is sent only if an authenticated link is already ready; otherwise it is dropped and is not sent later. An in-flight live-only message may finish, but is not retried after a link loss.
+- Disabling queueing pauses existing queued messages without deleting them. Re-enabling the setting resumes them. The explicit **Clear queued SMS** action deletes pending `QUEUED`/`SENDING` rows but retains acknowledged delivery metadata; an already transmitted message may still arrive at the Mac.
 
 ### 4.5 macOS history and notifications
 

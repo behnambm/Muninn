@@ -29,6 +29,7 @@ object SettingKeys {
     const val RETENTION_DAYS = "retention_days"  // integer; -1 = indefinite
     const val THEME = "theme"                    // SYSTEM | LIGHT | DARK
     const val AUTO_CONNECT = "auto_connect"      // "true" | "false"; default off
+    const val SMS_QUEUE_ENABLED = "sms_queue_enabled" // "true" | "false"; default on
 }
 
 data class SmsStats(
@@ -71,6 +72,8 @@ interface SmsStore {
     fun acknowledge(id: String, now: Long)
     fun reject(id: String)
     fun requeue(id: String)
+    /** Delete only undelivered queue rows; acknowledged history metadata remains untouched. */
+    fun clearPendingQueue(): Int
     fun pendingCount(): Int
     fun stats(): SmsStats
     fun recent(limit: Int): List<SmsRecord>
@@ -123,6 +126,12 @@ class SqliteSmsStore(context: Context) : SmsStore {
         val v = ContentValues().apply { put("status", SmsStatus.QUEUED) }
         db.writableDatabase.update(TABLE_MESSAGES, v, "id=? AND status=?", arrayOf(id, SmsStatus.SENDING))
     }
+
+    override fun clearPendingQueue(): Int = db.writableDatabase.delete(
+        TABLE_MESSAGES,
+        "status IN (?, ?)",
+        arrayOf(SmsStatus.QUEUED, SmsStatus.SENDING)
+    )
 
     override fun pendingCount(): Int =
         db.readableDatabase.rawQuery(
