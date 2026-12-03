@@ -72,8 +72,46 @@ private struct NotificationTests {
         check(copies == ["000042", "999999", "Full message body"], "copy text writes the whole body")
         service.copyCode(first)
         check(copies == ["000042", "999999", "Full message body", "000042"], "dashboard copy also explicit")
-        service.setCodePattern(CodePattern(type: .exact, pattern: "TOTP42"))
-        check(service.code(in: "Your code is TOTP42 today") == "TOTP42", "setCodePattern reconfigures detection")
+        // Multiple patterns: first match wins, blank entries are ignored, empty lists disable detection.
+        let multi = ConfigurableCodeDetector(patterns: [
+            CodePattern(type: .exact, pattern: "NOPE"),
+            CodePattern(type: .regex, pattern: "code ([0-9]+)"),
+            CodePattern(type: .exact, pattern: "999999")
+        ])
+        check(multi.code(in: "the code 123456 here") == "123456", "multiple patterns fall through to the first match")
+        let ordered = ConfigurableCodeDetector(patterns: [
+            CodePattern(type: .regex, pattern: "[0-9]{4}"),
+            CodePattern(type: .regex, pattern: "[0-9]{6}")
+        ])
+        check(ordered.code(in: "code 123456") == "1234", "first matching pattern wins")
+        check(ConfigurableCodeDetector(patterns: []).code(in: "code 123456") == nil, "empty pattern list detects nothing")
+        check(ConfigurableCodeDetector(patterns: [CodePattern(type: .regex, pattern: ""), CodePattern(type: .regex, pattern: "[0-9]{6}")]).code(in: "code 123456") == "123456", "blank pattern entries are ignored")
+        service.setCodePatterns([CodePattern(type: .exact, pattern: "NOPE"), CodePattern(type: .regex, pattern: "PIN-([0-9]+)")])
+        check(service.code(in: "Your PIN-42 is ready") == "42", "setCodePatterns installs an ordered list")
+        service.setCodePatterns([])
+        check(service.code(in: "Your PIN-42 is ready") == nil, "empty pattern list disables service detection")
+
+        // Legacy single-pattern payloads decode without an id; current payloads keep their identity.
+        guard let legacy = try? JSONDecoder().decode(CodePattern.self, from: Data(#"{"type":"wildcard","pattern":"code *"}"#.utf8)) else {
+            fatalError("legacy pattern payload did not decode")
+        }
+        check(legacy.type == .wildcard && legacy.pattern == "code *", "legacy single pattern without id decodes")
+        let roundTrip = CodePattern(type: .exact, pattern: "ROUND")
+        let decoded = try? JSONDecoder().decode(CodePattern.self, from: JSONEncoder().encode(roundTrip))
+        check(decoded?.id == roundTrip.id && decoded == roundTrip, "current pattern payload round-trips its identity")
+
+        // Longer-lived notifications: both live and test paths ask for the time-sensitive level.
+        check(platform.requests.allSatisfy { $0.content.interruptionLevel == .timeSensitive },
+              "posted notifications use the time-sensitive interruption level")
+        let sms = SmsMessage(id: "sms-real", sender: "Bank", body: "No configured code here", receivedAt: 1, deliveredAt: 2, isOtp: true, otpCode: "555555")
+        service.show(sms)
+        let smsRequest = platform.requests.last!
+        check(smsRequest.content.interruptionLevel == .timeSensitive, "real SMS notification uses the time-sensitive interruption level")
+        check(smsRequest.content.categoryIdentifier == "MUNINN_CODE" && smsRequest.content.userInfo["muninn.code"] as? String == "555555", "empty pattern list falls back to the phone-reported code")
+        service.setCodePatterns([CodePattern(type: .exact, pattern: "TOTP42")])
+        let codedSms = SmsMessage(id: "sms-coded", sender: "Bank", body: "Your code is TOTP42 today", receivedAt: 3, deliveredAt: 4, isOtp: true, otpCode: "999999")
+        service.show(codedSms)
+        check(platform.requests.last?.content.userInfo["muninn.code"] as? String == "TOTP42", "configured pattern beats the phone-reported code")
         print("PASS: \(checks) notification checks (no live notifications, installation or system clipboard)")
     }
 }

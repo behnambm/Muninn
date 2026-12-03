@@ -11,27 +11,38 @@ struct SettingsView: View {
             appearanceCard
             diagnosticsCard
             codePatternCard
+            starLink
             buildFooter
         }
+        .onDisappear { model.removeBlankCodePatterns() }
     }
 
     private var buildFooter: some View {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        return Text("Muninn \(version) (\(build)) • Built \(Self.buildDateString())")
+        Text("Muninn \(Self.appVersion)")
             .font(.caption)
             .foregroundStyle(palette.textSecondary)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.top, 4)
     }
 
-    private static func buildDateString() -> String {
-        guard let url = Bundle.main.executableURL,
-              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let date = attributes[.modificationDate] as? Date else { return "unknown" }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        return formatter.string(from: date)
+    private static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    }
+
+    private var starLink: some View {
+        Link(destination: URL(string: "https://github.com/behnambm/Muninn")!) {
+            Label("Star Muninn on GitHub", systemImage: "star.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.onAccentContainer)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(palette.accentContainer))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .help("Open the Muninn repository on GitHub")
+        .padding(.top, 4)
     }
 
     private var connectionCard: some View {
@@ -108,18 +119,64 @@ struct SettingsView: View {
     }
 
     private var codePatternCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Code pattern", palette: palette)
-            Picker("Type", selection: $model.codePattern.type) {
-                ForEach(CodePatternType.allCases) { type in Text(type.label).tag(type) }
-            }
-            .pickerStyle(.menu)
-            .frame(width: 300)
-            Text("Exact matches the literal text (case-insensitive ignores letter case). Wildcard uses the first * as the captured code — a non-empty run. Regex uses capture group 1 when present, otherwise the whole first match.")
+            Text("First matching pattern wins. Regex uses capture group 1 when present, otherwise the whole first match. Wildcard uses the first * as the captured code — a non-empty run. Exact matches the literal text; the case-insensitive type ignores letter case.")
                 .font(.caption)
                 .foregroundStyle(palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if model.codePatterns.isEmpty {
+                Text("No patterns configured — Muninn falls back to the code your phone reports for OTP messages.")
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach($model.codePatterns) { entry in
+                        patternRow(entry)
+                    }
+                }
+            }
+            Button { model.addCodePattern() } label: {
+                Label("Add pattern", systemImage: "plus")
+            }
+            .buttonStyle(.bordered)
+            .tint(palette.accent)
         }
         .muninnCard(palette)
+    }
+
+    /// Edits one entry in place; the binding writes straight back into `model.codePatterns`.
+    private func patternRow(_ entry: Binding<CodePattern>) -> some View {
+        let pattern = entry.wrappedValue
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Picker("Type", selection: entry.type) {
+                    ForEach(CodePatternType.allCases) { type in
+                        Text(type.label).tag(type)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(minWidth: 170, alignment: .leading)
+
+                TextField("Pattern", text: entry.pattern)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospaced())
+                    .frame(maxWidth: .infinity)
+
+                Button { model.removeCodePattern(id: pattern.id) } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .foregroundStyle(palette.error)
+                }
+                .buttonStyle(.borderless)
+                .help("Remove this pattern")
+            }
+            if pattern.hasInvalidRegex {
+                Text("Invalid regular expression — this pattern never matches until it compiles.")
+                    .font(.caption)
+                    .foregroundStyle(palette.error)
+            }
+        }
     }
 }

@@ -23,7 +23,7 @@ protocol NotificationServing: AnyObject, TestNotificationSink {
     func requestPermission()
     func refresh()
     func copyCode(_ entry: NotificationEntry)
-    func setCodePattern(_ pattern: CodePattern)
+    func setCodePatterns(_ patterns: [CodePattern])
     func code(in body: String) -> String?
 }
 
@@ -65,7 +65,7 @@ final class TestNotifications: NSObject, NotificationServing, SmsSink, UNUserNot
     private(set) var status = "Checking authorization…" { didSet { changed() } }
 
     override convenience init() {
-        self.init(platform: SystemNotifications(), detector: ConfigurableCodeDetector(pattern: .defaultPattern)) { code in
+        self.init(platform: SystemNotifications(), detector: ConfigurableCodeDetector(patterns: [.defaultPattern])) { code in
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.setString(code, forType: .string)
@@ -95,7 +95,7 @@ final class TestNotifications: NSObject, NotificationServing, SmsSink, UNUserNot
         }
     }
     func requestPermission() { platform.authorize { [weak self] in self?.refresh() } }
-    func setCodePattern(_ pattern: CodePattern) { detector = ConfigurableCodeDetector(pattern: pattern) }
+    func setCodePatterns(_ patterns: [CodePattern]) { detector = ConfigurableCodeDetector(patterns: patterns) }
     func code(in body: String) -> String? { detector.code(in: body) }
     func showTest() {
         let sample = String(format: "%06d", Int.random(in: 0...999999))
@@ -110,6 +110,9 @@ final class TestNotifications: NSObject, NotificationServing, SmsSink, UNUserNot
         content.title = message.sender
         content.body = message.body
         content.sound = .default
+        // macOS and the user's notification settings own banner duration; time-sensitive asks for
+        // the longer on-screen/persistent treatment where the user allows it.
+        content.interruptionLevel = .timeSensitive
         content.threadIdentifier = message.id
         if let code {
             content.categoryIdentifier = Self.codeID
@@ -139,6 +142,9 @@ final class TestNotifications: NSObject, NotificationServing, SmsSink, UNUserNot
         changed()
         let content = UNMutableNotificationContent()
         content.title = "Muninn"; content.body = entry.body; content.sound = .default
+        // macOS and the user's notification settings own banner duration; time-sensitive asks for
+        // the longer on-screen/persistent treatment where the user allows it.
+        content.interruptionLevel = .timeSensitive
         content.threadIdentifier = entry.id.uuidString
         if let code = entry.code {
             content.categoryIdentifier = Self.codeID

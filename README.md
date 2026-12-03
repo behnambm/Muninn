@@ -2,6 +2,8 @@
 
 Muninn forwards incoming SMS from one Android phone to one paired Mac over Bluetooth — local-first, no accounts, no cloud, no internet. The Mac shows native notifications and keeps a searchable history.
 
+Current version: **1.1.1**
+
 ## Features
 
 - **Real SMS forwarding** — incoming SMS (multipart reassembled) is filtered on the phone and delivered to the Mac.
@@ -13,6 +15,7 @@ Muninn forwards incoming SMS from one Android phone to one paired Mac over Bluet
 - **Configurable SMS queue** — enabled by default, accepted messages persist on the phone and deliver on reconnect; retention is 7 days by default (configurable to 30 days or indefinite). Turn it off for live-only forwarding: SMS are sent only while connected, and offline messages are not stored. Existing queued messages stay paused until the queue is re-enabled or cleared.
 - **Searchable Mac history** — SQLite-backed, survives relaunch; search sender/body, filter OTPs, delete one or clear all.
 - **Copyable codes** — six-digit codes (with leading zeros) are copyable from the notification or the history list.
+- **Configurable code patterns** — on the Mac, define one or more patterns (exact, case-insensitive, wildcard, or regex); each is tried in order and the first match wins.
 - **Light / Dark / System theme** on both apps.
 
 ## Install and pair
@@ -47,6 +50,23 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 ```
 
 This runs platform tests, the cross-language Kotlin↔Swift protocol test, and verifies matching versions and APK signing continuity before producing `dist/Muninn.apk` and `dist/Muninn.dmg`.
+
+## Versioning
+
+**Every change that touches either app must bump the app version in the same change.** This includes UI tweaks, copy fixes, test-only changes, and docs changes shipped with the apps — no exceptions.
+
+Muninn uses `X.Y.Z` and both platforms always ship the same version:
+
+| File | Fields | Current |
+| --- | --- | --- |
+| `android/app/build.gradle` | `versionName` / `versionCode` | `1.1.1` / `1010001` |
+| `macos/Info.plist` | `CFBundleShortVersionString` / `CFBundleVersion` | `1.1.1` / `1010001` |
+| `macos/NotificationContent/Info.plist` | `CFBundleShortVersionString` / `CFBundleVersion` | `1.1.1` / `1010001` |
+
+- Bump `Z` for fixes, `Y` for features, and `X` for breaking or architectural changes.
+- Derive the build number as `X * 1_000_000 + Y * 10_000 + Z` (1.0.1 → `1000001`, 1.1.1 → `1010001`). Never reuse or decrease a number.
+- The notification-extension version must always match the host app version.
+- `scripts/package-connected-pair.sh` refuses to package when the Android and macOS versions differ, and CI derives the release version from the macOS `Info.plist`.
 
 ## Scope and security
 

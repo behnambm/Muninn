@@ -15,29 +15,71 @@ enum CodePatternType: String, Codable, CaseIterable, Identifiable {
 }
 
 /// A user-configurable code definition. Persistence belongs to the preferences adapter.
-struct CodePattern: Codable, Equatable {
+struct CodePattern: Codable, Equatable, Identifiable {
+    /// Stable identity so SwiftUI list editing keeps each row attached to its entry.
+    let id: UUID
     var type: CodePatternType
     var pattern: String
 
+    init(id: UUID = UUID(), type: CodePatternType, pattern: String) {
+        self.id = id
+        self.type = type
+        self.pattern = pattern
+    }
+
+    /// Blank entries match nothing; they are skipped by the detector and pruned by the settings UI.
+    var isBlank: Bool { pattern.isEmpty }
+
+    /// Regex entries should surface a validation hint instead of silently never matching.
+    var hasInvalidRegex: Bool {
+        guard type == .regex, !pattern.isEmpty else { return false }
+        return (try? NSRegularExpression(pattern: pattern)) == nil
+    }
+
+    /// A fresh, empty regex entry for the "Add pattern" action.
+    static var newPattern: CodePattern { CodePattern(type: .regex, pattern: "") }
+
     static let defaultPattern = CodePattern(type: .regex, pattern: #"(?<!\p{Nd})[0-9]{6}(?!\p{Nd})"#)
+
+    private enum CodingKeys: String, CodingKey { case id, type, pattern }
+
+    /// Legacy persistence stored a single `{type, pattern}` object without an id, so a missing id is
+    /// not an error: the decoded entry gets a fresh identity.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        type = try container.decode(CodePatternType.self, forKey: .type)
+        pattern = try container.decode(String.self, forKey: .pattern)
+    }
 }
 
-/// Detects the code that a `CodePattern` describes. Regex uses capture group 1 when present,
-/// otherwise the whole first match. Wildcard treats the first `*` as the captured code.
+/// Detects the code that the configured patterns describe, in order: the first pattern that matches
+/// wins. Regex uses capture group 1 when present, otherwise the whole first match. Wildcard treats
+/// the first `*` as the captured code. Blank patterns are ignored.
 final class ConfigurableCodeDetector: CodeDetecting {
-    private let pattern: CodePattern
-    init(pattern: CodePattern) { self.pattern = pattern }
+    private let patterns: [CodePattern]
+
+    init(patterns: [CodePattern]) { self.patterns = patterns }
+    convenience init(pattern: CodePattern) { self.init(patterns: [pattern]) }
 
     func codeRange(in body: String) -> Range<String.Index>? {
+        for pattern in patterns {
+            if let range = Self.range(for: pattern, in: body) { return range }
+        }
+        return nil
+    }
+
+    private static func range(for pattern: CodePattern, in body: String) -> Range<String.Index>? {
+        guard !pattern.pattern.isEmpty else { return nil } // an empty pattern would match an empty range
         switch pattern.type {
         case .exact: return body.range(of: pattern.pattern)
         case .exactInsensitive: return body.range(of: pattern.pattern, options: .caseInsensitive)
-        case .wildcard: return wildcardRange(in: body)
-        case .regex: return regexRange(in: body)
+        case .wildcard: return wildcardRange(for: pattern, in: body)
+        case .regex: return regexRange(for: pattern, in: body)
         }
     }
 
-    private func wildcardRange(in body: String) -> Range<String.Index>? {
+    private static func wildcardRange(for pattern: CodePattern, in body: String) -> Range<String.Index>? {
         guard let star = pattern.pattern.firstIndex(of: "*") else { return body.range(of: pattern.pattern) }
         let prefix = String(pattern.pattern[..<star])
         let suffix = String(pattern.pattern[pattern.pattern.index(after: star)...])
@@ -55,7 +97,7 @@ final class ConfigurableCodeDetector: CodeDetecting {
         return lowerBound..<upperBound
     }
 
-    private func regexRange(in body: String) -> Range<String.Index>? {
+    private static func regexRange(for pattern: CodePattern, in body: String) -> Range<String.Index>? {
         guard let regex = try? NSRegularExpression(pattern: pattern.pattern) else { return nil }
         let range = NSRange(body.startIndex..<body.endIndex, in: body)
         guard let match = regex.firstMatch(in: body, options: [], range: range) else { return nil }

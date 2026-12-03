@@ -225,6 +225,14 @@ class MainActivity : Activity() {
         else -> Triple(palette.warningContainer, palette.warning, palette.onWarningContainer)
     }
 
+    /** One icon per connection family: live link, searching/connecting, paused or blocked, idle/off. */
+    private fun statusIcon(stage: Stage): Int = when (stage) {
+        Stage.READY, Stage.SENDING, Stage.PING, Stage.TEST -> R.drawable.ic_status_connected
+        Stage.IDLE, Stage.RADIO -> R.drawable.ic_status_idle
+        Stage.PAUSED, Stage.PERMISSION, Stage.STORAGE -> R.drawable.ic_status_paused
+        else -> R.drawable.ic_status_searching
+    }
+
     // ---- small view builders (append to their LinearLayout receiver) ----
 
     private fun LinearLayout.sectionHeader(title: String): TextView {
@@ -466,9 +474,11 @@ class MainActivity : Activity() {
             minimumHeight = dp(48); setPadding(dp(14), dp(12), dp(14), dp(12))
             background = rounded(bg, dp(14))
         }
-        pill.addView(View(this@MainActivity).apply {
-            background = rounded(dotColor, dp(6))
-        }, LinearLayout.LayoutParams(dp(11), dp(11)).apply { rightMargin = dp(10) })
+        pill.addView(ImageView(this@MainActivity).apply {
+            setImageResource(statusIcon(stage))
+            imageTintList = ColorStateList.valueOf(dotColor)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(10) })
         pill.addView(TextView(this@MainActivity).apply {
             text = status; textSize = 15f; setTextColor(textColor); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -700,9 +710,12 @@ class MainActivity : Activity() {
     private fun renderActivity() {
         card("Activity") {
             val chart = BarChartView(this@MainActivity)
-            chart.setData(store.dailyCounts(7), palette.accent, palette.textSecondary)
-            addView(chart, LinearLayout.LayoutParams(-1, dp(104)).apply { topMargin = dp(4) })
-            caption("Messages received per day (last 7 days)")
+            chart.setData(
+                store.dailyCounts(7), palette.accent, palette.textSecondary,
+                palette.surface, palette.textPrimary
+            )
+            addView(chart, LinearLayout.LayoutParams(-1, dp(136)).apply { topMargin = dp(4) })
+            caption("Messages received per day (last 7 days) · tap a bar for its count")
         }
     }
 
@@ -787,11 +800,39 @@ class MainActivity : Activity() {
             caption("Removes the saved Mac, pending approval, and reconnect state on this phone. Queued SMS are kept.")
             dangerButton("Prune connection…") { showPruneDialog() }
         }
+        content.starLinkRow()
         content.addView(TextView(this).apply {
-            text = "Muninn ${BuildConfig.VERSION_NAME} • Built ${BuildConfig.BUILD_DATE}"
+            text = "Muninn ${BuildConfig.VERSION_NAME}"
             textSize = 12f; setTextColor(palette.textSecondary); gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, dp(8))
+            setPadding(0, dp(14), 0, dp(8))
         })
+    }
+
+    /** Footer link to the project page; opens the browser with no network permission needed. */
+    private fun LinearLayout.starLinkRow() {
+        val row = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(52); setPadding(dp(16), dp(12), dp(16), dp(12))
+            isClickable = true; isFocusable = true
+            background = ripple(
+                rounded(palette.surface, dp(18), strokeColor = palette.border, strokeWidth = dp(1)),
+                withAlpha(palette.accent, 30)
+            )
+            setOnClickListener { openGitHub() }
+        }
+        row.addView(ImageView(this@MainActivity).apply {
+            setImageResource(R.drawable.ic_star)
+            imageTintList = ColorStateList.valueOf(palette.warning)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(12) })
+        row.addView(TextView(this@MainActivity).apply {
+            text = "Star Muninn on GitHub"; textSize = 15f; setTextColor(palette.textPrimary)
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(TextView(this@MainActivity).apply {
+            text = "›"; textSize = 20f; setTextColor(palette.outline); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        })
+        addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
     }
 
     private fun renderPermissions() {
@@ -1123,6 +1164,11 @@ class MainActivity : Activity() {
 
     private fun openAppSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    }
+
+    private fun openGitHub() {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/behnambm/Muninn"))) }
+        catch (_: android.content.ActivityNotFoundException) { toast("No browser is available to open GitHub.") }
     }
 
     private fun hasPermissions() = bluetoothPermissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }

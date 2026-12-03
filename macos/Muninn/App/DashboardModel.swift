@@ -28,10 +28,10 @@ final class DashboardModel: ObservableObject {
     @Published var theme: ThemeChoice {
         didSet { preferences.saveTheme(theme) }
     }
-    @Published var codePattern: CodePattern {
+    @Published var codePatterns: [CodePattern] {
         didSet {
-            preferences.saveCodePattern(codePattern)
-            notifications.setCodePattern(codePattern)
+            preferences.saveCodePatterns(codePatterns)
+            notifications.setCodePatterns(codePatterns)
         }
     }
     @Published private(set) var blockedSenders: Set<String> = []
@@ -75,8 +75,8 @@ final class DashboardModel: ObservableObject {
         self.clipboard = clipboard
         self.runtimeInfo = runtimeInfo
         self.theme = preferences.loadTheme()
-        self.codePattern = preferences.loadCodePattern()
-        notifications.setCodePattern(self.codePattern)
+        self.codePatterns = preferences.loadCodePatterns()
+        notifications.setCodePatterns(self.codePatterns)
 
         radio.changed = { [weak self] in self?.objectWillChange.send() }
         notifications.changed = { [weak self] in self?.objectWillChange.send() }
@@ -229,6 +229,28 @@ final class DashboardModel: ObservableObject {
         } catch {
             historyError = "Could not clear message history. Try again."
         }
+    }
+
+    /// Appends a fresh regex entry; the settings card edits it in place, and blank entries are ignored.
+    func addCodePattern() {
+        codePatterns.append(.newPattern)
+    }
+
+    func removeCodePatterns(at offsets: IndexSet) {
+        for index in offsets.sorted(by: >) where codePatterns.indices.contains(index) {
+            codePatterns.remove(at: index)
+        }
+    }
+
+    func removeCodePattern(id: UUID) {
+        codePatterns.removeAll { $0.id == id }
+    }
+
+    /// Drops entries that can never match; called when the settings card disappears.
+    func removeBlankCodePatterns() {
+        let kept = codePatterns.filter { !$0.isBlank }
+        guard kept.count != codePatterns.count else { return }
+        codePatterns = kept
     }
 
     func code(for message: SmsMessage) -> String? {

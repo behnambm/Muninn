@@ -23,9 +23,15 @@ final class DashboardWindowController {
         if let window { return window }
         let window = NSWindow(contentViewController: NSHostingController(rootView: DashboardView(model: model)))
         window.title = "Muninn"
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.isReleasedWhenClosed = false
-        window.center()
+        window.contentMinSize = NSSize(width: 560, height: 540)
+        window.minSize = NSSize(width: 560, height: 540)
+        // Restore the last user size/position; first launch opens at a comfortable default.
+        if !window.setFrameAutosaveName("MuninnDashboard") {
+            window.setContentSize(NSSize(width: 600, height: 640))
+            window.center()
+        }
         self.window = window
         return window
     }
