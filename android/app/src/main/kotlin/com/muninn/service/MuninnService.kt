@@ -12,7 +12,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Binder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.muninn.R
@@ -25,6 +27,7 @@ import com.muninn.ingestion.EXTRA_SMS_OTP_CODE
 import com.muninn.ingestion.EXTRA_SMS_RECEIVED_AT
 import com.muninn.ingestion.EXTRA_SMS_SENDER
 import com.muninn.pairing.PrivatePeerStore
+import com.muninn.storage.SettingKeys
 import com.muninn.storage.SqliteSmsStore
 import com.muninn.transport.ble.AndroidCentral
 import com.muninn.transport.ble.Central
@@ -42,6 +45,13 @@ class MuninnService : Service() {
     companion object {
         private const val CHANNEL_ID = "muninn_connection"
         private const val NOTIF_ID = 1
+        private const val NOTIFICATION_AUDIT_MS = 10_000L
+
+        /** Sent by the notification deleteIntent when the user swipes the connection notification away. */
+        const val ACTION_RESTORE_NOTIFICATION = "com.muninn.RESTORE_NOTIFICATION"
+
+        /** Sent by Settings when the "keep connection notification" toggle changes. */
+        const val ACTION_REFRESH_NOTIFICATION = "com.muninn.REFRESH_NOTIFICATION"
     }
 
     internal inner class LocalBinder : Binder() {
@@ -55,6 +65,25 @@ class MuninnService : Service() {
     private var foregrounded = false
     private var receiverRegistered = false
     private var wakeLock: PowerManager.WakeLock? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Safety net for Android 13+ where the user can dismiss the foreground-service notification:
+     * while foregrounded with "keep" on, periodically re-attach it if the shade no longer has it.
+     */
+    private val notificationAudit = object : Runnable {
+        override fun run() {
+            if (!foregrounded) return
+            if (keepNotificationEnabled()) reattachNotificationIfMissing()
+            mainHandler.postDelayed(this, NOTIFICATION_AUDIT_MS)
+        }
+    }
+
+    /** Delayed re-post after a swipe-away; the deleteIntent usually arrives before the shade settles. */
+    private val restoreNotification = Runnable {
+        if (foregrounded && keepNotificationEnabled()) reattachNotificationIfMissing()
+    }
 
     private val smsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -94,6 +123,7 @@ class MuninnService : Service() {
         central.onBackgroundIdle = {
             stopForeground(STOP_FOREGROUND_DETACH)
             foregrounded = false
+            stopNotificationAudit()
             stopSelf()
         }
         val smsFilter = IntentFilter(ACTION_SMS_INGESTED).apply { addAction(ACTION_SMS_LIVE_ONLY) }
@@ -116,12 +146,14 @@ class MuninnService : Service() {
             if (!foregrounded) {
                 startForeground(NOTIF_ID, buildNotification())
                 foregrounded = true
+                startNotificationAudit()
             }
             acquireWakeLock()
         } else {
             if (foregrounded) {
                 stopForeground(STOP_FOREGROUND_DETACH)
                 foregrounded = false
+                stopNotificationAudit()
             }
             releaseWakeLock()
         }
@@ -159,20 +191,80 @@ class MuninnService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.muninn_crow)
+        val keep = keepNotificationEnabled()
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_muninn)
             .setContentTitle("Connected to your Mac")
             .setContentText("Forwarding messages…")
-            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(contentIntent)
-            .build()
+        if (keep) {
+            // Ongoing on pre-13 keeps it unswipeable; on 13+ the user can dismiss it, so the
+            // deleteIntent asks the service to restore it and the periodic audit is the backstop.
+            val deleteIntent = PendingIntent.getService(
+                this, 1,
+                Intent(this, MuninnService::class.java).setAction(ACTION_RESTORE_NOTIFICATION),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setOngoing(true).setDeleteIntent(deleteIntent)
+        } else {
+            builder.setOngoing(false)
+        }
+        return builder.build()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    /** True unless the user turned off "keep connection notification" (default on). */
+    private fun keepNotificationEnabled(): Boolean =
+        store.setting(SettingKeys.KEEP_NOTIFICATION, "true") != "false"
+
+    /** If notifications are off for the app/channel, re-posting would be a silent 10s loop. */
+    private fun notificationsBlocked(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return true
+        return manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+    }
+
+    private fun hasActiveNotification(): Boolean =
+        getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == NOTIF_ID }
+
+    /** Re-attach the foreground-service notification after a swipe-away without disturbing the session. */
+    private fun reattachNotificationIfMissing() {
+        // With the feature off the notification is intentionally dismissible: never bring it back.
+        if (!keepNotificationEnabled()) return
+        if (hasActiveNotification() || notificationsBlocked()) return
+        startForeground(NOTIF_ID, buildNotification())
+    }
+
+    private fun startNotificationAudit() {
+        mainHandler.removeCallbacks(notificationAudit)
+        if (keepNotificationEnabled()) mainHandler.postDelayed(notificationAudit, NOTIFICATION_AUDIT_MS)
+    }
+
+    private fun stopNotificationAudit() {
+        mainHandler.removeCallbacks(notificationAudit)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_RESTORE_NOTIFICATION -> if (foregrounded && keepNotificationEnabled()) {
+                mainHandler.removeCallbacks(restoreNotification)
+                mainHandler.postDelayed(restoreNotification, 400L)
+            }
+            ACTION_REFRESH_NOTIFICATION -> if (foregrounded) {
+                startForeground(NOTIF_ID, buildNotification())
+                if (keepNotificationEnabled()) startNotificationAudit() else stopNotificationAudit()
+            }
+        }
+        return START_NOT_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        stopNotificationAudit()
+        mainHandler.removeCallbacks(restoreNotification)
         if (receiverRegistered) {
             unregisterReceiver(smsReceiver)
             unregisterReceiver(bluetoothReceiver)

@@ -30,6 +30,7 @@ object SettingKeys {
     const val THEME = "theme"                    // SYSTEM | LIGHT | DARK
     const val AUTO_CONNECT = "auto_connect"      // "true" | "false"; default off
     const val SMS_QUEUE_ENABLED = "sms_queue_enabled" // "true" | "false"; default on
+    const val KEEP_NOTIFICATION = "keep_notification" // "true" | "false"; default on
 }
 
 data class SmsStats(

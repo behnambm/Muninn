@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Monochrome status-bar icon: the crow silhouette from muninn_crow.xml without the tile,
+     wing and eye paths. The status bar tints it, so a white silhouette is required here. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="128" android:viewportHeight="128">
+  <path android:fillColor="#FFFFFFFF" android:pathData="M15 90L34 68Q46 48 62 43Q66 29 78 27Q89 25 94 36Q105 38 114 45L95 45Q93 50 88 52Q86 65 78 75Q73 81 65 84L69 95L77 97L76 100L66 99L60 101L58 99L64 96L59 86L54 87L52 96L58 98L57 101L49 99L42 101L41 99L47 96L48 86L28 95L31 88L18 94L22 88Z" />
+</vector>

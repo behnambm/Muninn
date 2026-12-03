@@ -467,6 +467,36 @@ class MainActivity : Activity() {
         caption("Turning the queue off pauses the backlog; a message already in progress may finish. Turn it back on to resume queued SMS.")
     }
 
+    private fun LinearLayout.keepNotificationToggle() {
+        val enabled = store.setting(SettingKeys.KEEP_NOTIFICATION, "true") != "false"
+        val row = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56); setPadding(dp(4), dp(8), dp(4), dp(8))
+        }
+        val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(TextView(this@MainActivity).apply {
+            text = "Keep connection notification"; textSize = 15f; setTextColor(palette.textPrimary); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        })
+        col.addView(TextView(this@MainActivity).apply {
+            text = if (enabled) "Always show Muninn in the notification shade. Swiping it away brings it back."
+            else "Allow dismissing the connection notification while Muninn runs."
+            textSize = 12f; setTextColor(palette.textSecondary)
+        })
+        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(Switch(this@MainActivity).apply {
+            isChecked = enabled
+            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(palette.accent, palette.outline))
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(withAlpha(palette.accent, 110), withAlpha(palette.outline, 80)))
+            setOnCheckedChangeListener { _, checked ->
+                store.setSetting(SettingKeys.KEEP_NOTIFICATION, if (checked) "true" else "false")
+                startService(Intent(this@MainActivity, MuninnService::class.java).setAction(MuninnService.ACTION_REFRESH_NOTIFICATION))
+                refresh()
+            }
+        })
+        addView(row)
+        caption("The status-bar icon stays while Muninn maintains the connection. Turn this off to allow dismissing the notification.")
+    }
+
     private fun LinearLayout.statusPill(stage: Stage, status: String): LinearLayout {
         val (bg, dotColor, textColor) = statusPalette(stage)
         val pill = LinearLayout(this@MainActivity).apply {
@@ -785,6 +815,8 @@ class MainActivity : Activity() {
             smsQueueToggle()
             val queued = store.pendingCount()
             dangerButton("Clear queued SMS ($queued)…", enabled = queued > 0) { showClearQueueDialog() }
+            divider()
+            keepNotificationToggle()
             divider()
             settingRow("Queue retention", retentionLabel(store.retentionDays())) { showRetentionDialog() }
             divider()
