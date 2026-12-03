@@ -2,7 +2,7 @@
 
 Muninn forwards incoming SMS from one Android phone to one paired Mac over Bluetooth — local-first, no accounts, no cloud, no internet. The Mac shows native notifications and keeps a searchable history.
 
-Current version: **1.2.0**
+Current version: **1.2.1**
 
 ## Features
 
@@ -59,12 +59,12 @@ Muninn uses `X.Y.Z` and both platforms always ship the same version:
 
 | File | Fields | Current |
 | --- | --- | --- |
-| `android/app/build.gradle` | `versionName` / `versionCode` | `1.2.0` / `1020000` |
-| `macos/Info.plist` | `CFBundleShortVersionString` / `CFBundleVersion` | `1.2.0` / `1020000` |
-| `macos/NotificationContent/Info.plist` | `CFBundleShortVersionString` / `CFBundleVersion` | `1.2.0` / `1020000` |
+| `android/app/build.gradle` | `versionName` / `versionCode` | `1.2.1` / `1020001` |
+| `macos/Info.plist` | `CFBundleShortVersionString` / `CFBundleVersion` | `1.2.1` / `1020001` |
+| `macos/NotificationContent/Info.plist` | `CFBundleShortVersionString` / `CFBundleVersion` | `1.2.1` / `1020001` |
 
 - Bump `Z` for fixes, `Y` for features, and `X` for breaking or architectural changes.
-- Derive the build number as `X * 1_000_000 + Y * 10_000 + Z` (1.0.1 → `1000001`, 1.2.0 → `1020000`). Never reuse or decrease a number.
+- Derive the build number as `X * 1_000_000 + Y * 10_000 + Z` (1.0.1 → `1000001`, 1.2.1 → `1020001`). Never reuse or decrease a number.
 - The notification-extension version must always match the host app version.
 - `scripts/package-connected-pair.sh` refuses to package when the Android and macOS versions differ, and CI derives the release version from the macOS `Info.plist`.
 

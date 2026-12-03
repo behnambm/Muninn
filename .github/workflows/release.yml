@@ -29,8 +29,20 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android platform and build tools
-        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Install Android platform, build tools and NDK
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;29.0.14206865"
+
+      - name: Install Rust Android targets for the Noise bridge
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            # shellcheck disable=SC1090
+            source "$HOME/.cargo/env"
+          fi
+          rustup target add aarch64-linux-android x86_64-linux-android
+          rustup target list --installed | grep -q '^aarch64-linux-android$'
+          rustup target list --installed | grep -q '^x86_64-linux-android$'
 
       - name: Install Kotlin CLI for protocol interop tests
         run: |
@@ -58,6 +70,7 @@ jobs:
       - name: Test and package Android and macOS apps
         run: ./scripts/package-connected-pair.sh
         env:
+          ANDROID_NDK: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
           MUNINN_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
           MUNINN_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
           MUNINN_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
