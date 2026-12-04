@@ -33,12 +33,12 @@ struct SettingsView: View {
         Link(destination: URL(string: "https://github.com/behnambm/Muninn")!) {
             Label("Star Muninn on GitHub", systemImage: "star.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(palette.onAccentContainer)
+                .foregroundStyle(palette.textPrimary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(palette.accentContainer))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border, lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 10))
+                .background(RoundedRectangle(cornerRadius: 12).fill(palette.surfaceVariant))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.border, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .help("Open the Muninn repository on GitHub")
@@ -65,7 +65,7 @@ struct SettingsView: View {
                         .disabled(model.session.prunePending)
                         .help("Disconnect and advertise again without forgetting your phone")
                         .buttonStyle(.bordered)
-                        .tint(palette.accent)
+                        .tint(palette.textPrimary)
                     Button("Prune connection…", role: .destructive) { model.confirmPrune = true }
                         .help("Remove local Muninn pairing without deleting notifications or history")
                 }
@@ -80,7 +80,7 @@ struct SettingsView: View {
             LabeledContent("Status", value: model.notifications.status).foregroundStyle(palette.textPrimary)
             Button("Allow notifications…") { model.notifications.requestPermission() }
                 .buttonStyle(.bordered)
-                .tint(palette.accent)
+                .tint(palette.textPrimary)
         }
         .muninnCard(palette)
     }
@@ -105,11 +105,11 @@ struct SettingsView: View {
                 Button("Copy logs") { model.copyLogs() }
                     .help("Copy the in-memory connection timeline, including events before approval. No device identifiers, message content or credentials.")
                     .buttonStyle(.bordered)
-                    .tint(palette.accent)
+                    .tint(palette.textPrimary)
                 Button("Copy connection status") { model.copyConnectionStatus() }
                     .help("Copy only app, OS, Bluetooth and session status; excludes identifiers and messages")
                     .buttonStyle(.bordered)
-                    .tint(palette.accent)
+                    .tint(palette.textPrimary)
                 if !model.copyFeedback.isEmpty {
                     Text(model.copyFeedback).font(.caption).foregroundStyle(palette.textSecondary)
                 }
@@ -141,7 +141,7 @@ struct SettingsView: View {
                 Label("Add pattern", systemImage: "plus")
             }
             .buttonStyle(.bordered)
-            .tint(palette.accent)
+            .tint(palette.textPrimary)
         }
         .muninnCard(palette)
     }

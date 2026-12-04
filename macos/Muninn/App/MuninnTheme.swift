@@ -13,7 +13,9 @@ extension Color {
     }
 }
 
-/// The Android visual identity: green accent over warm-neutral surfaces.
+/// Dictator design language: monochrome surfaces (canvas/card/sunken), grayscale text, and
+/// hue reserved for state only — accent (busy/action), mint (ready), amber (warning),
+/// rose (error). Container fields are the hue at 15% over the card surface.
 struct MuninnPalette {
     let background: Color
     let surface: Color
@@ -33,44 +35,47 @@ struct MuninnPalette {
     let border: Color
     let outline: Color
 
+    // Dictator tokens: canvas #F3F3F3, card #FFFFFF, sunken #EFEFEF, ink #000, secondary #7A7A7A.
+    // Hues: accent #299EF2, rose #F55C6B, amber #FAB033. Containers = 15% hue over card.
     static let light = MuninnPalette(
-        background: Color(hex: 0xF2F5F1),
+        background: Color(hex: 0xF3F3F3),
         surface: Color(hex: 0xFFFFFF),
-        surfaceVariant: Color(hex: 0xE7EDE9),
-        textPrimary: Color(hex: 0x17251F),
-        textSecondary: Color(hex: 0x5F6E67),
-        accent: Color(hex: 0x2E7D5B),
+        surfaceVariant: Color(hex: 0xEFEFEF),
+        textPrimary: Color(hex: 0x000000),
+        textSecondary: Color(hex: 0x7A7A7A),
+        accent: Color(hex: 0x299EF2),
         onAccent: Color(hex: 0xFFFFFF),
-        accentContainer: Color(hex: 0xBFE8D2),
-        onAccentContainer: Color(hex: 0x0B3B28),
-        error: Color(hex: 0xB3261E),
-        dangerContainer: Color(hex: 0xF9DEDC),
-        onDangerContainer: Color(hex: 0x60140F),
-        warning: Color(hex: 0x8A5A00),
-        warningContainer: Color(hex: 0xF5E0B7),
-        onWarningContainer: Color(hex: 0x4A2E00),
-        border: Color(hex: 0xDCE3DE),
-        outline: Color(hex: 0x7A8780)
+        accentContainer: Color(hex: 0xDFF0FD),
+        onAccentContainer: Color(hex: 0x299EF2),
+        error: Color(hex: 0xF55C6B),
+        dangerContainer: Color(hex: 0xFDE7E9),
+        onDangerContainer: Color(hex: 0xF55C6B),
+        warning: Color(hex: 0xFAB033),
+        warningContainer: Color(hex: 0xFEF3E0),
+        onWarningContainer: Color(hex: 0xFAB033),
+        border: Color(hex: 0xE3E3E3),
+        outline: Color(hex: 0xA0A0A0)
     )
 
+    // Dictator dark: canvas #000, card #121212, sunken #1F1F1F, ink #FFF, secondary #8A8A8A.
     static let dark = MuninnPalette(
-        background: Color(hex: 0x0E1412),
-        surface: Color(hex: 0x18201C),
-        surfaceVariant: Color(hex: 0x22302A),
-        textPrimary: Color(hex: 0xE3EAE6),
-        textSecondary: Color(hex: 0xA3B1AA),
-        accent: Color(hex: 0x5CC18B),
-        onAccent: Color(hex: 0x06271A),
-        accentContainer: Color(hex: 0x1E4A36),
-        onAccentContainer: Color(hex: 0xA5EBC2),
-        error: Color(hex: 0xFF8A80),
-        dangerContainer: Color(hex: 0x481612),
-        onDangerContainer: Color(hex: 0xFFB4AB),
-        warning: Color(hex: 0xF2BD57),
-        warningContainer: Color(hex: 0x3E2C00),
-        onWarningContainer: Color(hex: 0xFFDE9E),
-        border: Color(hex: 0x2A3630),
-        outline: Color(hex: 0x8C9992)
+        background: Color(hex: 0x000000),
+        surface: Color(hex: 0x121212),
+        surfaceVariant: Color(hex: 0x1F1F1F),
+        textPrimary: Color(hex: 0xFFFFFF),
+        textSecondary: Color(hex: 0x8A8A8A),
+        accent: Color(hex: 0x299EF2),
+        onAccent: Color(hex: 0xFFFFFF),
+        accentContainer: Color(hex: 0x152734),
+        onAccentContainer: Color(hex: 0x299EF2),
+        error: Color(hex: 0xF55C6B),
+        dangerContainer: Color(hex: 0x341D1F),
+        onDangerContainer: Color(hex: 0xF55C6B),
+        warning: Color(hex: 0xFAB033),
+        warningContainer: Color(hex: 0x352A17),
+        onWarningContainer: Color(hex: 0xFAB033),
+        border: Color(hex: 0x262626),
+        outline: Color(hex: 0x6E6E6E)
     )
 
     static func resolve(_ scheme: ColorScheme) -> MuninnPalette {
@@ -78,7 +83,7 @@ struct MuninnPalette {
     }
 }
 
-/// Small uppercase accent section header, matching the Android look.
+/// Small uppercase section header, monochrome per Dictator — hue never decorates.
 struct SectionHeader: View {
     let title: String
     let palette: MuninnPalette
@@ -86,17 +91,17 @@ struct SectionHeader: View {
     var body: some View {
         Text(title)
             .font(.caption.bold())
-            .foregroundStyle(palette.accent)
+            .foregroundStyle(palette.textSecondary)
             .textCase(.uppercase)
             .tracking(1.2)
     }
 }
 
 extension View {
-    /// Rounded surface card with a subtle border, used for grouped content.
-    func muninnCard(_ palette: MuninnPalette, cornerRadius: CGFloat = 12) -> some View {
+    /// Rounded surface card with a border (no shadow), used for grouped content.
+    func muninnCard(_ palette: MuninnPalette, cornerRadius: CGFloat = 16) -> some View {
         self
-            .padding(12)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: cornerRadius).fill(palette.surface))
             .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(palette.border, lineWidth: 1))

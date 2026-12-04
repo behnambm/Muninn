@@ -5,8 +5,8 @@
 <key>CFBundleExecutable</key><string>MuninnContent</string>
 <key>CFBundleName</key><string>Muninn Notification</string>
 <key>CFBundlePackageType</key><string>XPC!</string>
-<key>CFBundleVersion</key><string>1020001</string>
-<key>CFBundleShortVersionString</key><string>1.2.1</string>
+<key>CFBundleVersion</key><string>1020003</string>
+<key>CFBundleShortVersionString</key><string>1.2.3</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSExtension</key><dict>
 <key>NSExtensionPointIdentifier</key><string>com.apple.usernotifications.content-extension</string>

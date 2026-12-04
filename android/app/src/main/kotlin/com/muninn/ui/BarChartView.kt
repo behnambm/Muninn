@@ -1,5 +1,6 @@
 package com.muninn.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -11,6 +12,7 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import java.time.LocalDate
 import java.time.format.TextStyle
 import kotlin.math.min
@@ -28,13 +30,15 @@ class BarChartView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private var counts: IntArray = IntArray(0)
-    private var barColor: Int = 0xFF2E7D5B.toInt()
-    private var labelColor: Int = 0xFF5F6E67.toInt()
+    private var barColor: Int = 0xFF299EF2.toInt()
+    private var labelColor: Int = 0xFF7A7A7A.toInt()
     private var surfaceColor: Int = 0xFFFFFFFF.toInt()
-    private var textColor: Int = 0xFF17251F.toInt()
+    private var textColor: Int = 0xFF000000.toInt()
     private var selected = -1
     private var dayNames: Array<String> = Array(0) { "" }
     private var tickNames: Array<String> = Array(0) { "" }
+    private var growProgress = 1f
+    private var growAnimator: ValueAnimator? = null
 
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -78,6 +82,7 @@ class BarChartView @JvmOverloads constructor(
         surfaceColor: Int = 0xFFFFFFFF.toInt(),
         textColor: Int = 0xFF17251F.toInt()
     ) {
+        val changed = !counts.contentEquals(this.counts) || barColor != this.barColor
         this.counts = counts
         this.barColor = barColor
         this.labelColor = labelColor
@@ -92,6 +97,22 @@ class BarChartView @JvmOverloads constructor(
         highlightPaint.color = withAlpha(barColor, 26)
         selected = -1
         removeCallbacks(clearSelection)
+        // Bars grow from the baseline once, only when the data actually changed (0.3s easeOut).
+        if (changed) {
+            growAnimator?.cancel()
+            growAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 300
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    growProgress = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+            growProgress = 0f
+        } else {
+            growProgress = 1f
+        }
         refreshDayNames()
         contentDescription = if (counts.isEmpty()) "Messages received per day"
         else "Messages received per day, last ${counts.size} days: " +
@@ -160,13 +181,17 @@ class BarChartView @JvmOverloads constructor(
                 )
                 continue
             }
-            val barHeight = usableHeight * count / maxCount.toFloat()
+            val barHeight = usableHeight * count / maxCount.toFloat() * growProgress
             val top = chartBottom - barHeight
             barPaint.alpha = if (selected < 0 || selected == i) 255 else 190
             canvas.drawRoundRect(RectF(left, top, left + barWidth, chartBottom), radius, radius, barPaint)
             barPaint.alpha = 255
             // The selected bar swaps its count for the tooltip bubble, so nothing is drawn twice.
-            if (i != selected) canvas.drawText(count.toString(), center, top - dp(3f), countPaint)
+            if (i != selected) {
+                countPaint.alpha = (growProgress * 255).toInt().coerceIn(0, 255)
+                canvas.drawText(count.toString(), center, top - dp(3f), countPaint)
+                countPaint.alpha = 255
+            }
         }
 
         for (i in 0 until n) {
@@ -179,7 +204,7 @@ class BarChartView @JvmOverloads constructor(
         if (maxCount <= 0) drawEmpty(canvas, w, plotTop, chartBottom)
         if (selected in 0 until n) {
             val barTop = if (counts[selected] <= 0) chartBottom
-            else chartBottom - usableHeight * counts[selected] / maxCount.toFloat()
+            else chartBottom - usableHeight * counts[selected] / maxCount.toFloat() * growProgress
             drawTooltip(canvas, selected, selected * slot + slot / 2f, barTop, chartBottom, w)
         }
     }
@@ -291,6 +316,7 @@ class BarChartView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(clearSelection)
+        growAnimator?.cancel()
         super.onDetachedFromWindow()
     }
 }

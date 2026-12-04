@@ -1,6 +1,9 @@
 package com.muninn.ui
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
@@ -48,6 +51,13 @@ class MainActivity : Activity() {
 
     private companion object { const val QR_SCAN_REQUEST = 4101 }
 
+    /** Stages whose status dot breathes: actively working toward a link. */
+    private val BUSY_STAGES = setOf(
+        Stage.SCAN, Stage.SENDING, Stage.PING, Stage.TEST, Stage.BACKOFF,
+        Stage.CONNECT, Stage.PROBE, Stage.RESUME, Stage.APPROVAL, Stage.HINT,
+        Stage.SECURE, Stage.SERVICES
+    )
+
     private fun startQrScanner() {
         startActivityForResult(android.content.Intent(this, QrScannerActivity::class.java), QR_SCAN_REQUEST)
     }
@@ -91,6 +101,8 @@ class MainActivity : Activity() {
     private lateinit var bottomBorder: View
     private lateinit var store: SqliteSmsStore
     private var selectedTab = Tab.HOME
+    private var animateTab = false
+    private val statPrevious = mutableMapOf<String, Int>()
     private var themeMode: Theme.Mode = Theme.Mode.SYSTEM
     private lateinit var palette: Theme.Palette
     private var isDarkPalette = false
@@ -174,6 +186,30 @@ class MainActivity : Activity() {
 
     private fun dp(n: Int) = (resources.displayMetrics.density * n + .5f).toInt()
 
+    /** Dictator calm motion: respect the system animator scale (reduced motion). */
+    private fun motionEnabled(): Boolean =
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+
+    /** Infinite calm pulse (scale + fade, reverse) — status dot while busy. Cancels on detach. */
+    private fun pulseDot(view: View) {
+        if (!motionEnabled()) return
+        val pulse = ObjectAnimator.ofPropertyValuesHolder(
+            view,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.3f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.3f),
+            PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.4f)
+        ).apply {
+            duration = 700
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+        }
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) { pulse.cancel() }
+        })
+        pulse.start()
+    }
+
     private fun refreshTheme() {
         val night = Theme.isNight(resources.configuration)
         isDarkPalette = themeMode == Theme.Mode.DARK || (themeMode == Theme.Mode.SYSTEM && night)
@@ -218,11 +254,12 @@ class MainActivity : Activity() {
     private fun dialogTheme(): Int =
         if (isDarkPalette) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
 
+    // Dictator state hues: mint = ready, rose = blocked by permission, gray = idle, accent = busy.
     private fun statusPalette(stage: Stage): Triple<Int, Int, Int> = when (stage) {
-        Stage.READY -> Triple(palette.accentContainer, palette.accent, palette.onAccentContainer)
+        Stage.READY -> Triple(palette.readyContainer, palette.ready, palette.onReadyContainer)
         Stage.PERMISSION, Stage.RADIO, Stage.STORAGE -> Triple(palette.dangerContainer, palette.error, palette.onDangerContainer)
         Stage.IDLE, Stage.PAUSED -> Triple(palette.surfaceVariant, palette.outline, palette.textSecondary)
-        else -> Triple(palette.warningContainer, palette.warning, palette.onWarningContainer)
+        else -> Triple(palette.accentContainer, palette.accent, palette.onAccentContainer)
     }
 
     /** One icon per connection family: live link, searching/connecting, paused or blocked, idle/off. */
@@ -239,7 +276,7 @@ class MainActivity : Activity() {
         val tv = TextView(this@MainActivity).apply {
             text = title.uppercase()
             textSize = 11f
-            setTextColor(palette.accent)
+            setTextColor(palette.textSecondary)
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             letterSpacing = 0.08f
             setPadding(0, dp(2), 0, dp(4))
@@ -282,7 +319,7 @@ class MainActivity : Activity() {
             stateListAnimator = null; elevation = 0f; minimumHeight = dp(48)
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setTextColor(textColorState(palette.onAccent, withAlpha(palette.onAccent, 120)))
-            background = ripple(rounded(if (enabled) palette.accent else withAlpha(palette.accent, 80), dp(20)), withAlpha(palette.onAccent, 50))
+            background = ripple(rounded(if (enabled) palette.accent else withAlpha(palette.accent, 80), dp(12)), withAlpha(palette.onAccent, 50))
             setOnClickListener { if (enabled) action() }
         }
         addView(b, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
@@ -290,14 +327,14 @@ class MainActivity : Activity() {
     }
 
     private fun LinearLayout.outlineButton(text: String, enabled: Boolean = true, action: () -> Unit): Button {
-        val stroke = if (enabled) palette.accent else palette.outline
+        val stroke = if (enabled) palette.border else palette.outline
         val b = Button(this@MainActivity).apply {
             this.text = text; isAllCaps = false; isEnabled = enabled; textSize = 15f
             setTypeface(Typeface.DEFAULT, Typeface.BOLD); gravity = Gravity.CENTER
             stateListAnimator = null; elevation = 0f; minimumHeight = dp(48)
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            setTextColor(textColorState(if (enabled) palette.accent else palette.outline, palette.outline))
-            background = ripple(rounded(Color.TRANSPARENT, dp(20), strokeColor = stroke, strokeWidth = dp(1)), withAlpha(palette.accent, 34))
+            setTextColor(textColorState(if (enabled) palette.textPrimary else palette.outline, palette.outline))
+            background = ripple(rounded(Color.TRANSPARENT, dp(12), strokeColor = stroke, strokeWidth = dp(1)), withAlpha(palette.textPrimary, 20))
             setOnClickListener { if (enabled) action() }
         }
         addView(b, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
@@ -311,7 +348,7 @@ class MainActivity : Activity() {
             stateListAnimator = null; elevation = 0f; minimumHeight = dp(48)
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setTextColor(textColorState(palette.onDangerContainer, withAlpha(palette.onDangerContainer, 120)))
-            background = ripple(rounded(if (enabled) palette.dangerContainer else withAlpha(palette.dangerContainer, 80), dp(20)), withAlpha(palette.onDangerContainer, 50))
+            background = ripple(rounded(if (enabled) palette.dangerContainer else withAlpha(palette.dangerContainer, 80), dp(12)), withAlpha(palette.onDangerContainer, 50))
             setOnClickListener { if (enabled) action() }
         }
         addView(b, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
@@ -328,7 +365,7 @@ class MainActivity : Activity() {
             minimumHeight = dp(48)
             setPadding(dp(8), dp(12), dp(8), dp(12))
             isClickable = enabled; isFocusable = enabled
-            background = ripple(transparent(), withAlpha(palette.accent, 30))
+            background = ripple(transparent(), withAlpha(palette.textPrimary, 20))
             setOnClickListener { if (enabled) action() }
         }
         addView(tv, LinearLayout.LayoutParams(-1, -2))
@@ -348,10 +385,10 @@ class MainActivity : Activity() {
 
     private fun badge(text: String, bg: Int, fg: Int): TextView =
         TextView(this).apply {
-            this.text = text; textSize = 10f
+            this.text = text; textSize = 11f
             setTypeface(Typeface.DEFAULT, Typeface.BOLD); setTextColor(fg)
-            gravity = Gravity.CENTER; setPadding(dp(8), dp(3), dp(8), dp(3))
-            background = rounded(bg, dp(6))
+            gravity = Gravity.CENTER; setPadding(dp(9), dp(3), dp(9), dp(3))
+            background = rounded(bg, dp(999))
         }
 
     private fun LinearLayout.settingRow(title: String, value: String, onClick: () -> Unit): LinearLayout {
@@ -359,7 +396,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(48); setPadding(dp(4), dp(10), dp(4), dp(10))
             isClickable = true; isFocusable = true
-            background = ripple(rounded(Color.TRANSPARENT, dp(14)), withAlpha(palette.accent, 30))
+            background = ripple(rounded(Color.TRANSPARENT, dp(12)), withAlpha(palette.textPrimary, 20))
             setOnClickListener { onClick() }
         }
         row.addView(TextView(this@MainActivity).apply {
@@ -381,7 +418,7 @@ class MainActivity : Activity() {
             minimumHeight = dp(48); setPadding(dp(10), dp(10), dp(10), dp(10))
             isClickable = enabled; isFocusable = enabled
             alpha = if (enabled) 1f else 0.55f
-            background = ripple(rounded(palette.surfaceVariant, dp(14)), withAlpha(palette.accent, 30))
+            background = ripple(rounded(palette.surfaceVariant, dp(12)), withAlpha(palette.textPrimary, 20))
             setOnClickListener { if (enabled) onClick() }
         }
         val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -502,35 +539,50 @@ class MainActivity : Activity() {
         val pill = LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(48); setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(bg, dp(14))
+            background = rounded(bg, dp(12))
         }
-        pill.addView(ImageView(this@MainActivity).apply {
+        val dot = ImageView(this@MainActivity).apply {
             setImageResource(statusIcon(stage))
             imageTintList = ColorStateList.valueOf(dotColor)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(10) })
+        }
+        pill.addView(dot, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(10) })
         pill.addView(TextView(this@MainActivity).apply {
             text = status; textSize = 15f; setTextColor(textColor); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         addView(pill, LinearLayout.LayoutParams(-1, -2))
+        // Dictator state pulse: dot breathes only while busy (scanning, sending, testing, backoff).
+        if (stage in BUSY_STAGES) pulseDot(dot)
         return pill
     }
 
-    private fun statTile(icon: String, value: Int, label: String, bg: Int, fg: Int): LinearLayout {
+    /** Dictator stat tile: 56dp, 12 radius, tabular 16sp value over 11sp caption. Monochrome. */
+    private fun statTile(value: Int, label: String): LinearLayout {
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            minimumHeight = dp(78)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(bg, dp(16))
+            minimumHeight = dp(56)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(palette.surfaceVariant, dp(12))
         }
-        tile.addView(TextView(this).apply { text = icon; textSize = 18f })
-        tile.addView(TextView(this).apply {
-            text = value.toString(); textSize = 24f; setTextColor(fg)
+        val valueText = TextView(this).apply {
+            text = value.toString(); textSize = 16f; setTextColor(palette.textPrimary)
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        })
+            fontFeatureSettings = "tnum"
+        }
+        tile.addView(valueText)
+        // Calm count-up (0.25s) when the number changed since the last render.
+        val prev = statPrevious[label]
+        statPrevious[label] = value
+        if (prev != null && prev != value && motionEnabled()) {
+            ValueAnimator.ofInt(prev, value).apply {
+                duration = 250
+                addUpdateListener { valueText.text = it.animatedValue.toString() }
+                start()
+            }
+        }
         tile.addView(TextView(this).apply {
-            text = label; textSize = 11f; setTextColor(withAlpha(fg, 200))
+            text = label; textSize = 11f; setTextColor(palette.textSecondary)
         })
         return tile
     }
@@ -539,8 +591,7 @@ class MainActivity : Activity() {
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(16))
-            background = rounded(palette.surface, dp(20), strokeColor = palette.border, strokeWidth = dp(1))
-            elevation = dp(2).toFloat()
+            background = rounded(palette.surface, dp(16), strokeColor = palette.border, strokeWidth = dp(1))
         }
         c.addView(TextView(this).apply {
             text = title; textSize = 17f; setTextColor(palette.textPrimary); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
@@ -565,7 +616,7 @@ class MainActivity : Activity() {
         this.hint = hint
         inputType = InputType.TYPE_CLASS_TEXT
         setTextColor(palette.textPrimary); setHintTextColor(palette.outline)
-        background = rounded(palette.surfaceVariant, dp(10))
+        background = rounded(palette.surfaceVariant, dp(9))
         setPadding(dp(12), dp(10), dp(12), dp(10))
         minimumHeight = dp(48)
     }
@@ -574,7 +625,7 @@ class MainActivity : Activity() {
         this.hint = hint
         inputType = InputType.TYPE_CLASS_PHONE
         setTextColor(palette.textPrimary); setHintTextColor(palette.outline)
-        background = rounded(palette.surfaceVariant, dp(10))
+        background = rounded(palette.surfaceVariant, dp(9))
         setPadding(dp(12), dp(10), dp(12), dp(10))
         minimumHeight = dp(48)
     }
@@ -583,7 +634,7 @@ class MainActivity : Activity() {
         adapter = spinnerAdapter(items)
         setSelection(selection)
         setPadding(dp(12), dp(6), dp(12), dp(6))
-        background = rounded(palette.surfaceVariant, dp(10))
+        background = rounded(palette.surfaceVariant, dp(9))
         setPopupBackgroundDrawable(rounded(palette.surface, dp(12)))
     }
 
@@ -623,8 +674,8 @@ class MainActivity : Activity() {
             minimumHeight = dp(48)
             setPadding(dp(4), dp(6), dp(4), dp(6))
             background = ripple(
-                rounded(if (selected) withAlpha(palette.accent, 26) else Color.TRANSPARENT, dp(12)),
-                withAlpha(palette.accent, 40)
+                rounded(if (selected) withAlpha(palette.textPrimary, 20) else Color.TRANSPARENT, dp(12)),
+                withAlpha(palette.textPrimary, 20)
             )
             setOnClickListener { selectTab(tab) }
         }
@@ -656,11 +707,19 @@ class MainActivity : Activity() {
             Tab.HOME -> renderHome(s)
             Tab.FILTERS -> renderFilters(s)
         }
+        // Calm 0.2s fade + 8dp rise on tab switches only; live status updates render without motion.
+        if (animateTab && motionEnabled()) {
+            animateTab = false
+            content.alpha = 0f
+            content.translationY = dp(8).toFloat()
+            content.animate().alpha(1f).translationY(0f).setDuration(200).start()
+        }
     }
 
     private fun selectTab(tab: Tab) {
         if (selectedTab == tab) return
         selectedTab = tab
+        animateTab = true
         renderBottomBar()
         screen?.let(::renderActiveTab)
     }
@@ -670,7 +729,7 @@ class MainActivity : Activity() {
     private fun pageTitle(title: String, subtitle: String? = null) {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(8)) }
         col.addView(TextView(this).apply {
-            text = title; textSize = 24f; setTextColor(palette.textPrimary); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            text = title; textSize = 22f; setTextColor(palette.textPrimary); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         })
         if (subtitle != null) col.addView(TextView(this).apply {
             text = subtitle; textSize = 13f; setTextColor(palette.textSecondary)
@@ -684,17 +743,20 @@ class MainActivity : Activity() {
         }
         val iconWrap = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            background = rounded(palette.accentContainer, dp(16))
+            background = rounded(palette.accent, dp(16))
         }
         iconWrap.addView(ImageView(this).apply {
-            setImageResource(R.drawable.muninn_crow)
+            // Crow silhouette only: the full app icon includes its own tile, and tinting
+            // that flattens every path to one color, leaving no visible bird.
+            setImageResource(R.drawable.ic_stat_muninn)
+            imageTintList = ColorStateList.valueOf(palette.onAccent)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setPadding(dp(10), dp(10), dp(10), dp(10))
         }, LinearLayout.LayoutParams(dp(56), dp(56)))
         header.addView(iconWrap, LinearLayout.LayoutParams(dp(56), dp(56)).apply { rightMargin = dp(14) })
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleCol.addView(TextView(this).apply {
-            text = "Muninn"; textSize = 26f; setTextColor(palette.textPrimary); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            text = "Muninn"; textSize = 22f; setTextColor(palette.textPrimary); setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         })
         titleCol.addView(TextView(this).apply {
             text = "SMS forwarding · Android → Mac"; textSize = 13f; setTextColor(palette.textSecondary)
@@ -726,14 +788,14 @@ class MainActivity : Activity() {
         val st = store.stats()
         card("Statistics") {
             val row1 = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            row1.addView(statTile("⏳", st.queued, "Queued", palette.warningContainer, palette.onWarningContainer), LinearLayout.LayoutParams(0, -2, 1f))
-            row1.addView(statTile("✅", st.delivered, "Delivered", palette.accentContainer, palette.onAccentContainer), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
+            row1.addView(statTile(st.queued, "Queued"), LinearLayout.LayoutParams(0, -2, 1f))
+            row1.addView(statTile(st.delivered, "Delivered"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
             addView(row1)
             val row2 = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            row2.addView(statTile("⛔", st.rejected, "Rejected", palette.dangerContainer, palette.onDangerContainer), LinearLayout.LayoutParams(0, -2, 1f))
-            row2.addView(statTile("🔐", st.otp, "OTP", palette.surfaceVariant, palette.accent), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
-            addView(row2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-            addView(statTile("📊", st.total, "Total", palette.surfaceVariant, palette.textPrimary), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            row2.addView(statTile(st.rejected, "Rejected"), LinearLayout.LayoutParams(0, -2, 1f))
+            row2.addView(statTile(st.otp, "OTP"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+            addView(row2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            addView(statTile(st.total, "Total"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
     }
 
@@ -847,14 +909,14 @@ class MainActivity : Activity() {
             minimumHeight = dp(52); setPadding(dp(16), dp(12), dp(16), dp(12))
             isClickable = true; isFocusable = true
             background = ripple(
-                rounded(palette.surface, dp(18), strokeColor = palette.border, strokeWidth = dp(1)),
+                rounded(palette.surface, dp(16), strokeColor = palette.border, strokeWidth = dp(1)),
                 withAlpha(palette.accent, 30)
             )
             setOnClickListener { openGitHub() }
         }
         row.addView(ImageView(this@MainActivity).apply {
             setImageResource(R.drawable.ic_star)
-            imageTintList = ColorStateList.valueOf(palette.warning)
+            imageTintList = ColorStateList.valueOf(palette.textPrimary)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(12) })
         row.addView(TextView(this@MainActivity).apply {
@@ -940,7 +1002,7 @@ class MainActivity : Activity() {
 
     private fun LinearLayout.subHeader(text: String): TextView {
         val tv = TextView(this@MainActivity).apply {
-            this.text = text; textSize = 13f; setTextColor(palette.accent)
+            this.text = text; textSize = 13f; setTextColor(palette.textSecondary)
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
             setPadding(0, dp(6), 0, dp(2))
         }

@@ -5,6 +5,8 @@ struct MessagesSection: View {
     let palette: MuninnPalette
     @State private var copiedId: String?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Messages", palette: palette)
@@ -33,9 +35,11 @@ struct MessagesSection: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(model.history) { message in
                         messageRow(message)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                         Divider()
                     }
                 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.history)
                 .padding(6)
             }
             HStack {
@@ -71,7 +75,7 @@ struct MessagesSection: View {
                 }
                 .help("Stop this sender on your phone")
                 .buttonStyle(.bordered)
-                .tint(palette.accent)
+                .tint(palette.textPrimary)
                 .disabled(model.blockedSenders.contains(message.sender) || !model.isConnected)
 
                 if let code = model.code(for: message) {
@@ -85,7 +89,7 @@ struct MessagesSection: View {
                     .help("Copy the code")
                     .accessibilityLabel("Copy code \(code)")
                     .buttonStyle(.bordered)
-                    .tint(palette.accent)
+                    .tint(palette.textPrimary)
                 }
 
                 Button { model.copyText(message) } label: {
@@ -93,7 +97,7 @@ struct MessagesSection: View {
                 }
                 .help("Copy the whole message")
                 .buttonStyle(.bordered)
-                .tint(palette.accent)
+                .tint(palette.textPrimary)
 
                 Button(role: .destructive) { model.delete(message) } label: {
                     Image(systemName: "trash")

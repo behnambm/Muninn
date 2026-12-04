@@ -1,21 +1,29 @@
 import Charts
 import SwiftUI
 
+/// Dictator stat tile: sunken monochrome surface, tabular 16pt value over 11pt caption.
 private struct StatTile: View {
     let label: String
     let value: Int
     let icon: String
     let palette: MuninnPalette
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: icon).font(.title3).foregroundStyle(palette.onAccentContainer)
-            Text("\(value)").font(.title2.bold()).monospacedDigit().foregroundStyle(palette.onAccentContainer)
-            Text(label).font(.caption).foregroundStyle(palette.onAccentContainer)
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.caption).foregroundStyle(palette.textSecondary)
+            Text("\(value)")
+                .font(.system(size: 16, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(palette.textPrimary)
+                .contentTransition(.numericText())
+            Text(label).font(.caption2).foregroundStyle(palette.textSecondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: 12).fill(palette.accentContainer))
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(palette.surfaceVariant))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: value)
     }
 }
 
@@ -24,6 +32,8 @@ private struct ActivityChart: View {
     let palette: MuninnPalette
 
     @State private var hoveredIndex: Int?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var hoveredCount: DailyCount? {
         guard let hoveredIndex, dailyCounts.indices.contains(hoveredIndex) else { return nil }
@@ -39,6 +49,7 @@ private struct ActivityChart: View {
                     Text("\(weekday(hoveredCount.day)) · \(countLabel(hoveredCount.count))")
                         .font(.caption.monospacedDigit().weight(.semibold))
                         .foregroundStyle(palette.textPrimary)
+                        .contentTransition(.numericText())
                         .transition(.opacity)
                 }
             }
@@ -97,7 +108,8 @@ private struct ActivityChart: View {
                 .foregroundStyle(palette.textSecondary)
         }
         .muninnCard(palette)
-        .animation(.easeOut(duration: 0.12), value: hoveredIndex)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hoveredIndex)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: dailyCounts)
     }
 
     private func weekday(_ date: Date) -> String {
@@ -115,6 +127,8 @@ struct HomeView: View {
     @ObservedObject var model: DashboardModel
     let palette: MuninnPalette
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             connectionCard
@@ -128,6 +142,29 @@ struct HomeView: View {
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
             }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.totalCount)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.otpCount)
+    }
+
+    /// Expanding, fading ring around the status dot; restarts each time it appears.
+    private struct WaitingRing: View {
+        let color: Color
+        let animate: Bool
+        @State private var pulse = false
+
+        var body: some View {
+            Circle()
+                .stroke(color, lineWidth: 1)
+                .frame(width: 15, height: 15)
+                .scaleEffect(pulse ? 2.1 : 1.0)
+                .opacity(pulse ? 0 : 0.55)
+                .onAppear {
+                    guard animate else { return }
+                    withAnimation(.easeOut(duration: 1.2).repeatForever(autoreverses: false)) {
+                        pulse = true
+                    }
+                }
         }
     }
 
@@ -155,17 +192,25 @@ struct HomeView: View {
             SectionHeader(title: "Connection", palette: palette)
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
-                    Image(systemName: connectionIcon)
-                        .font(.caption.bold())
-                        .accessibilityHidden(true)
+                    ZStack {
+                        // Dictator busy pulse: expanding, fading ring only while waiting.
+                        if model.connectionTone == .waiting {
+                            WaitingRing(color: palette.warning, animate: !reduceMotion)
+                        }
+                        Image(systemName: connectionIcon)
+                            .font(.caption.bold())
+                            .accessibilityHidden(true)
+                    }
                     Text(model.connectionText)
                         .font(.caption.bold())
+                        .contentTransition(.opacity)
                 }
                 .foregroundStyle(connectionPillColors.foreground)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(Capsule().fill(connectionPillColors.background))
                 .accessibilityLabel("Connection status: \(model.connectionText)")
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.connectionText)
                 Spacer(minLength: 0)
             }
             LabeledContent("Bluetooth", value: model.radio.status).foregroundStyle(palette.textPrimary)

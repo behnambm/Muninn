@@ -7,6 +7,8 @@ struct DashboardView: View {
 
     @State private var hoveredTab: DashboardTab?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var palette: MuninnPalette { MuninnPalette.resolve(colorScheme) }
 
     var body: some View {
@@ -17,9 +19,12 @@ struct DashboardView: View {
             Rectangle().fill(palette.border).frame(height: 1)
             ScrollView {
                 content
+                    .id(model.tab)
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.tab)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 560, maxWidth: .infinity, minHeight: 540, maxHeight: .infinity)
@@ -48,7 +53,7 @@ struct DashboardView: View {
                 .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
             Text("Muninn")
-                .font(.title.bold())
+                .font(.title2.bold())
                 .foregroundStyle(palette.textPrimary)
             Spacer()
         }

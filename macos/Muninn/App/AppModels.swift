@@ -35,7 +35,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
     }
 }
 
-struct DailyCount: Identifiable {
+struct DailyCount: Identifiable, Equatable {
     let day: Date
     let count: Int
     var id: Date { day }

@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0c0b12">
+  <meta name="theme-color" content="#F3F3F3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Muninn forwards selected incoming SMS from one Android phone to one paired Mac over Bluetooth. Filter on-device, find messages on your Mac, and skip the cloud relay.">
   <meta property="og:title" content="Muninn — A private frequency for your texts">
   <meta property="og:description" content="Selected SMS from Android to Mac. One local Bluetooth connection, no account or cloud relay.">
@@ -15,106 +17,258 @@
   <script src="assets/signal.js" defer></script>
 </head>
 <body id="top">
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="crow" viewBox="14 26 106 78">
+      <path d="M15 90L34 68Q46 48 62 43Q66 29 78 27Q89 25 94 36Q105 38 114 45L95 45Q93 50 88 52Q86 65 78 75Q73 81 65 84L69 95L77 97L76 100L66 99L60 101L58 99L64 96L59 86L54 87L52 96L58 98L57 101L49 99L42 101L41 99L47 96L48 86L28 95L31 88L18 94L22 88Z"/>
+      <path d="M71 46Q57 47 47 57L29 81Q47 70 64 63L43 78Q62 72 72 60Q78 52 71 46Z" fill-opacity=".5"/>
+    </symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24">
+      <rect x="7" y="2.5" width="10" height="19" rx="2.5"/>
+      <path d="M10.5 5.5h3M11 18.5h2"/>
+    </symbol>
+    <symbol id="i-link" viewBox="0 0 24 24">
+      <path d="M7 7l10 10-5 4V3l5 4L7 17"/>
+    </symbol>
+    <symbol id="i-mac" viewBox="0 0 24 24">
+      <rect x="2.5" y="4" width="19" height="12.5" rx="2"/>
+      <path d="M8 20.5h8M12 16.5v4"/>
+    </symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24">
+      <path d="M3.5 5h17l-6.5 8v5.5l-4 2v-7.5L3.5 5Z"/>
+    </symbol>
+    <symbol id="i-code" viewBox="0 0 24 24">
+      <path d="m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.5"/>
+      <path d="M12 7.5V12l3 2"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="6.5"/>
+      <path d="m16 16 5 5"/>
+    </symbol>
+    <symbol id="i-message" viewBox="0 0 24 24">
+      <path d="M3.5 5.5h17V16H9.5l-6 4.5V5.5Z"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4.5 20h15"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 16 12">
+      <path d="m2 6.5 3.6 3.5L14 2.5"/>
+    </symbol>
+  </svg>
+
   <a class="skip" href="#main">Skip to content</a>
-  <header class="frame masthead">
-    <a class="brand" href="#top" aria-label="Muninn home"><img src="assets/crow.svg" alt="" width="39" height="39">Muninn</a>
-    <nav aria-label="Main navigation">
-      <a href="#how">Signal</a><a href="#features">Controls</a><a href="#privacy">Privacy</a>
-    </nav>
-    <a class="header-cta" href="#download">Get the apps <span aria-hidden="true">↗</span></a>
+
+  <header class="masthead">
+    <div class="frame masthead-inner">
+      <a class="brand" href="#top" aria-label="Muninn home">
+        <span class="brand-mark"><svg class="mark" aria-hidden="true"><use href="#crow"/></svg></span>
+        <span>Muninn</span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#how">Signal</a><a href="#features">Controls</a><a href="#privacy">Privacy</a>
+      </nav>
+      <a class="header-cta" href="#download">Get the apps <span aria-hidden="true">↗</span></a>
+    </div>
   </header>
 
   <main id="main">
     <section class="frame hero" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="dot"></span> FIELD NOTES / 001 <span class="eyebrow-divider"></span> ANDROID → MAC</div>
-        <h1 id="hero-title">Your texts.<br><em>Your airspace.</em></h1>
-        <p>Muninn sends the texts you choose from Android to Mac over Bluetooth. No account, no cloud relay. Just your two devices.</p>
+        <p class="eyebrow"><span class="dot mint"></span>Local link<span class="eyebrow-sep" aria-hidden="true"></span>Android → Mac</p>
+        <h1 id="hero-title">Your texts.<br><span class="muted-line">Your airspace.</span></h1>
+        <p class="hero-lede">Muninn sends the texts you choose from Android to Mac over Bluetooth. No account, no cloud relay. Just your two devices.</p>
         <div class="hero-actions">
-          <a class="button primary" href="https://github.com/behnambm/Muninn/releases/latest/download/Muninn.dmg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M5 19h14"/></svg>Download for Mac</a>
-          <a class="button quiet" href="https://github.com/behnambm/Muninn/releases/latest/download/Muninn.apk">Get the Android APK <span aria-hidden="true">↗</span></a>
+          <a class="btn primary burst" href="https://github.com/behnambm/Muninn/releases/latest/download/Muninn.dmg"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
+          <a class="btn quiet" href="https://github.com/behnambm/Muninn/releases/latest/download/Muninn.apk">Get the Android APK <span aria-hidden="true">↗</span></a>
         </div>
-        <p class="requirements">ANDROID 12+ <span> / </span> MACOS 13+ <span> / </span> BLE ONLY</p>
+        <p class="requirements">Android 12+ <span>·</span> macOS 13+ <span>·</span> Bluetooth LE</p>
       </div>
-      <div class="signal-monitor" aria-hidden="true">
-        <div class="monitor-bar"><span><i class="dot"></i> MUNINN / LINK MONITOR</span><span class="monitor-mode">SCHEMATIC</span></div>
-        <div class="monitor-display">
-          <div class="monitor-label"><span>01 / LOCAL CHANNEL</span><span>2.4 GHz</span></div>
-          <svg class="waveform" viewBox="0 0 480 190" fill="none" focusable="false">
-            <defs>
-              <linearGradient id="trace-ink"><stop stop-color="#ac81ff"/><stop offset=".32" stop-color="#eaff58"/><stop offset=".7" stop-color="#eaff58"/><stop offset="1" stop-color="#ff60bc"/></linearGradient>
-              <linearGradient id="trace-fill" x2="0" y2="1"><stop stop-color="#dbff44" stop-opacity=".22"/><stop offset="1" stop-color="#dbff44" stop-opacity="0"/></linearGradient>
-              <path id="trace-line" d="M1 119h34l10-15 15 36 13-27h26l10-10 13 28 17-49 13 38h13l9-19 14 39 19-69 15 49h8l13-94 19 133 12-54 16 18h25l12-22 15 37 13-18h28l9-12 9 23 13-17h65"/>
-            </defs>
-            <path d="M1 119h478M240 12v166" stroke="#8d6bb1" stroke-opacity=".48" stroke-dasharray="3 6"/>
-            <path d="M1 119h34l10-15 15 36 13-27h26l10-10 13 28 17-49 13 38h13l9-19 14 39 19-69 15 49h8l13-94 19 133 12-54 16 18h25l12-22 15 37 13-18h28l9-12 9 23 13-17h65v72H1Z" fill="url(#trace-fill)"/>
-            <use href="#trace-line" stroke="url(#trace-ink)" stroke-width="11" opacity=".12"/>
-            <use href="#trace-line" stroke="url(#trace-ink)" stroke-width="2.5" stroke-linejoin="round"/>
-            <circle cx="243" cy="26" r="8" fill="#eaff58" opacity=".23"/><circle cx="243" cy="26" r="3" fill="#f7ffb5"/>
+
+      <aside class="panel link-panel" aria-label="Example link status">
+        <div class="panel-head">
+          <span class="icon-tile lg"><svg class="mark" aria-hidden="true"><use href="#crow"/></svg></span>
+          <div class="panel-id">
+            <h2 class="panel-name">Muninn link</h2>
+            <p class="panel-status"><span class="dot mint"></span>Paired</p>
+            <p class="panel-detail">Android → Mac · Bluetooth LE</p>
+          </div>
+          <span class="chip" data-tone="mint">Ready</span>
+        </div>
+        <div class="signal-strip" aria-hidden="true">
+          <svg viewBox="0 0 480 190" preserveAspectRatio="none" focusable="false">
+            <path class="trace" d="M1 119h34l10-15 15 36 13-27h26l10-10 13 28 17-49 13 38h13l9-19 14 39 19-69 15 49h8l13-94 19 133 12-54 16 18h25l12-22 15 37 13-18h28l9-12 9 23 13-17h65"/>
           </svg>
-          <div class="monitor-endpoints"><span><b>TX</b> ANDROID</span><span><b>RX</b> MAC</span></div>
         </div>
-        <div class="monitor-bar monitor-footer"><span>02 DEVICES <b>//</b> 00 RELAYS</span><span class="monitor-stripes"></span></div>
-      </div>
+        <ul class="rows cascade">
+          <li class="row"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>Pairing</span><span class="row-hint">Approved</span></li>
+          <li class="row"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><span>Link</span><span class="row-hint">Connected</span></li>
+          <li class="row"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>Queue</span><span class="row-hint">Empty</span></li>
+          <li class="row"><svg class="icon" aria-hidden="true"><use href="#i-message"/></svg><span>Last text</span><span class="row-hint">Code 482913</span></li>
+        </ul>
+        <p class="panel-foot">2 devices <span>·</span> 0 relays <span>·</span> local only</p>
+      </aside>
     </section>
 
-    <div class="rail" aria-label="Connection overview"><div class="frame rail-inner"><span><b>01</b> ANDROID / SEND</span><span class="rail-link" aria-hidden="true"></span><span class="rail-middle"><span class="dot"></span> BLUETOOTH LE</span><span class="rail-link" aria-hidden="true"></span><span><b>02</b> MAC / RECEIVE</span></div></div>
+    <div class="rail" aria-label="Connection overview">
+      <div class="frame rail-inner">
+        <span class="rail-step"><b>01</b> Android <em>send</em></span>
+        <span class="rail-line" aria-hidden="true"></span>
+        <span class="rail-middle"><span class="dot mint"></span>Bluetooth LE</span>
+        <span class="rail-line" aria-hidden="true"></span>
+        <span class="rail-step"><b>02</b> Mac <em>receive</em></span>
+      </div>
+    </div>
 
-    <section class="frame section signal" id="how" aria-labelledby="signal-title">
-      <div class="section-id"><span>01</span> SIGNAL PATH</div>
+    <section class="frame section" id="how" aria-labelledby="signal-title">
+      <p class="section-label">01 · Signal path</p>
       <div class="section-head">
-        <h2 id="signal-title">Follow <em>one text.</em></h2>
+        <h2 id="signal-title">Follow <span class="muted-line">one text.</span></h2>
         <p>Pair once, then let the phone decide what goes through. This interactive example uses sample messages only. It never connects to your devices.</p>
       </div>
-      <div class="console" data-console>
-        <div class="console-bar"><span><span class="dot"></span> <span>TRANSMISSION SIMULATOR</span></span><span class="console-id">DEMO / 001</span></div>
-        <ol class="circuit">
-          <li class="stage" data-stage="phone"><span class="stage-id">01 / ANDROID</span><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="13" y="4" width="22" height="40" rx="4"/><path d="M20 10h8m-8 28h8m-10-17 4 4 8-8"/></svg><h3>Receive &amp; filter</h3><p data-caption>Apply sender and body rules before anything leaves the phone.</p></li>
-          <li class="stage" data-stage="link"><span class="stage-id">02 / BLE</span><svg viewBox="0 0 48 48" aria-hidden="true"><path d="m13 13 23 22-12 10V3l12 10-23 22M4 19l5 5-5 5m40-10-5 5 5 5"/></svg><h3>Queue &amp; send</h3><p data-caption>Hold accepted texts if the Mac’s away; retry on reconnect.</p></li>
-          <li class="stage" data-stage="mac"><span class="stage-id">03 / MAC</span><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="8" width="38" height="26" rx="3"/><path d="M17 42h14m-7-8v8m-11-24h22m-22 6h14"/></svg><h3>Save &amp; notify</h3><p data-caption>Show a native notification and keep one searchable history entry.</p></li>
+
+      <div class="panel console" data-console>
+        <div class="console-bar">
+          <span class="console-title"><span class="dot"></span>Transmission simulator</span>
+          <span class="console-id">Demo</span>
+        </div>
+        <ol class="circuit cascade">
+          <li class="stage" data-stage="phone">
+            <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg></span>
+            <div class="stage-meta">
+              <span class="stage-id">01 · Android</span>
+              <span class="chip" data-chip hidden><svg class="tick" aria-hidden="true"><use href="#i-check"/></svg><span class="dot" aria-hidden="true"></span><span class="chip-text"></span></span>
+            </div>
+            <h3>Receive &amp; filter</h3>
+            <p data-caption>Apply sender and body rules before anything leaves the phone.</p>
+          </li>
+          <li class="stage" data-stage="link">
+            <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></span>
+            <div class="stage-meta">
+              <span class="stage-id">02 · Bluetooth</span>
+              <span class="chip" data-chip hidden><svg class="tick" aria-hidden="true"><use href="#i-check"/></svg><span class="dot" aria-hidden="true"></span><span class="chip-text"></span></span>
+            </div>
+            <h3>Queue &amp; send</h3>
+            <p data-caption>Hold accepted texts if the Mac’s away; retry on reconnect.</p>
+          </li>
+          <li class="stage" data-stage="mac">
+            <span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#i-mac"/></svg></span>
+            <div class="stage-meta">
+              <span class="stage-id">03 · Mac</span>
+              <span class="chip" data-chip hidden><svg class="tick" aria-hidden="true"><use href="#i-check"/></svg><span class="dot" aria-hidden="true"></span><span class="chip-text"></span></span>
+            </div>
+            <h3>Save &amp; notify</h3>
+            <p data-caption>Show a native notification and keep one searchable history entry.</p>
+          </li>
         </ol>
         <div class="console-controls" hidden>
-          <label for="sample">SAMPLE <select id="sample"><option value="deliver">Verification text</option><option value="queue">Mac out of range</option><option value="block">Blocked sender</option></select></label>
-          <p role="status" id="demo-status">Choose a sample and run the signal.</p>
-          <button class="run" type="button">Run signal <span aria-hidden="true">↗</span></button>
+          <label for="sample">Sample
+            <select id="sample">
+              <option value="deliver">Verification text</option>
+              <option value="queue">Mac out of range</option>
+              <option value="block">Blocked sender</option>
+            </select>
+          </label>
+          <p role="status" id="demo-status" aria-live="polite"><span class="status-text">Choose a sample and run the signal.</span></p>
+          <button class="btn primary burst run" type="button">Run signal <span aria-hidden="true">↗</span></button>
         </div>
       </div>
-      <p class="pair-note"><span>FIRST LINK</span> Open both apps, grant Bluetooth and SMS permissions on Android, select your Mac’s temporary label, and approve the phone on the Mac.</p>
+      <p class="pair-note"><b>First link</b> Open both apps, grant Bluetooth and SMS permissions on Android, select your Mac’s temporary label, and approve the phone on the Mac.</p>
     </section>
 
-    <section class="controls" id="features" aria-labelledby="controls-title"><div class="frame section">
-      <div class="section-id"><span>02</span> YOUR CONTROLS</div>
-      <div class="section-head"><h2 id="controls-title">Less noise.<br><em>More signal.</em></h2><p>Forward a handful of senders or keep most texts flowing. Your rules live on your phone, not someone else’s server.</p></div>
-      <div class="feature-grid">
-        <article class="feature"><div class="feature-top"><span>01 / FILTER</span><span class="glyph" aria-hidden="true">⌁</span></div><h3>Decide what crosses.</h3><p>Set a default allowlist or blocklist, then match senders by exact text, substring, or regex. Block a sender outright or filter by phrases in the message body.</p></article>
-        <article class="feature"><div class="feature-top"><span>02 / CODES</span><span class="glyph" aria-hidden="true">[ ]</span></div><h3>Pick out the codes.</h3><p>Highlight likely verification codes locally, or switch to OTP-only mode. Explicit sender allows still pass unless a block or body rule stops the message.</p></article>
-        <article class="feature"><div class="feature-top"><span>03 / QUEUE</span><span class="glyph" aria-hidden="true">◷</span></div><h3>Catch up on reconnect.</h3><p>Accepted texts wait on your phone when the Mac is out of range. Keep undelivered texts for seven days, 30 days, or indefinitely.</p></article>
-        <article class="feature"><div class="feature-top"><span>04 / HISTORY</span><span class="glyph" aria-hidden="true">↳</span></div><h3>Find it on the Mac.</h3><p>Search by sender or body, filter for codes, and copy or delete individual texts. Block a sender from Mac history when the phone is connected.</p></article>
+    <section class="frame section" id="features" aria-labelledby="controls-title">
+      <p class="section-label">02 · Your controls</p>
+      <div class="section-head">
+        <h2 id="controls-title">Less noise. <span class="muted-line">More signal.</span></h2>
+        <p>Forward a handful of senders or keep most texts flowing. Your rules live on your phone, not someone else’s server.</p>
       </div>
-    </div></section>
+      <div class="feature-grid cascade">
+        <article class="card feature">
+          <div class="feature-top"><span class="feature-id">01 · Filter</span><span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg></span></div>
+          <h3>Decide what crosses.</h3>
+          <p>Set a default allowlist or blocklist, then match senders by exact text, substring, or regex. Block a sender outright or filter by phrases in the message body.</p>
+        </article>
+        <article class="card feature">
+          <div class="feature-top"><span class="feature-id">02 · Codes</span><span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg></span></div>
+          <h3>Pick out the codes.</h3>
+          <p>Highlight likely verification codes locally, or switch to OTP-only mode. Explicit sender allows still pass unless a block or body rule stops the message.</p>
+        </article>
+        <article class="card feature">
+          <div class="feature-top"><span class="feature-id">03 · Queue</span><span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg></span></div>
+          <h3>Catch up on reconnect.</h3>
+          <p>Accepted texts wait on your phone when the Mac is out of range. Keep undelivered texts for seven days, 30 days, or indefinitely.</p>
+        </article>
+        <article class="card feature">
+          <div class="feature-top"><span class="feature-id">04 · History</span><span class="icon-tile"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></span></div>
+          <h3>Find it on the Mac.</h3>
+          <p>Search by sender or body, filter for codes, and copy or delete individual texts. Block a sender from Mac history when the phone is connected.</p>
+        </article>
+      </div>
+    </section>
 
-    <section class="frame section privacy" id="privacy" aria-labelledby="privacy-title">
-      <div class="section-id"><span>03</span> PRIVACY / LINK NOTES</div>
+    <section class="frame section" id="privacy" aria-labelledby="privacy-title">
+      <p class="section-label">03 · Privacy</p>
       <div class="privacy-grid">
-        <div><h2 id="privacy-title">Local has<br><em>its limits.</em></h2><p>The apps don’t use an account or a cloud relay. Here’s what the link protects, and what it doesn’t.</p></div>
-        <dl class="privacy-list">
-          <div><dt><span>01</span> Between your devices</dt><dd>Android filters new SMS before forwarding. No internet connection is needed to deliver texts, and the phone’s Messages app is left untouched.</dd></div>
-          <div><dt><span>02</span> After pairing</dt><dd>Reconnecting devices authenticate with a challenge-response. The apps send SMS, acknowledgements, and heartbeats using AES-256-GCM once the session is established.</dd></div>
-          <div><dt><span>03</span> Still unencrypted</dt><dd>The first pairing exchange, the Bluetooth GATT link layer itself, and stored message content are not encrypted. Don’t rely on Muninn for end-to-end SMS protection.</dd></div>
-        </dl>
+        <div>
+          <h2 id="privacy-title">Local has <span class="muted-line">its limits.</span></h2>
+          <p class="privacy-lede">The apps don’t use an account or a cloud relay. Here’s what the link protects, and what it doesn’t.</p>
+        </div>
+        <div class="panel privacy-list">
+          <div class="privacy-row">
+            <div class="privacy-top"><h3>Between your devices</h3><span class="chip">On device</span></div>
+            <p>Android filters new SMS before forwarding. No internet connection is needed to deliver texts, and the phone’s Messages app is left untouched.</p>
+          </div>
+          <div class="privacy-row">
+            <div class="privacy-top"><h3>After pairing</h3><span class="chip" data-tone="mint">Encrypted</span></div>
+            <p>Reconnecting devices authenticate with a challenge-response. The apps send SMS, acknowledgements, and heartbeats using AES-256-GCM once the session is established.</p>
+          </div>
+          <div class="privacy-row">
+            <div class="privacy-top"><h3>Still unencrypted</h3><span class="chip" data-tone="amber">Not at rest</span></div>
+            <p>The first pairing exchange, the Bluetooth GATT link layer itself, and stored message content are not encrypted. Don’t rely on Muninn for end-to-end SMS protection.</p>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="download" id="download" aria-labelledby="download-title"><div class="frame download-inner">
-      <div class="section-id"><span>04</span> DOWNLOAD / ONE MATCHED PAIR</div>
-      <div class="download-head"><h2 id="download-title">Get both <em>ends.</em></h2><a href="https://github.com/behnambm/Muninn/releases">All releases &amp; checksums <span aria-hidden="true">↗</span></a></div>
-      <div class="download-grid">
-        <article><span class="file-type">01 / .DMG</span><h3>macOS</h3><p>macOS 13 or newer. Move Muninn into Applications. The app is ad-hoc signed; macOS may ask you to approve it in Privacy &amp; Security.</p><a class="button" href="https://github.com/behnambm/Muninn/releases/latest/download/Muninn.dmg">Download DMG <span aria-hidden="true">↘</span></a></article>
-        <article><span class="file-type">02 / .APK</span><h3>Android</h3><p>Android 12 or newer. Install the APK and allow Nearby devices and SMS. Muninn does not need to be your default SMS app.</p><a class="button" href="https://github.com/behnambm/Muninn/releases/latest/download/Muninn.apk">Download APK <span aria-hidden="true">↘</span></a></article>
+    <section class="frame section download" id="download" aria-labelledby="download-title">
+      <p class="section-label">04 · Download</p>
+      <div class="download-head">
+        <h2 id="download-title">Get both <span class="muted-line">ends.</span></h2>
+        <a href="https://github.com/behnambm/Muninn/releases">All releases &amp; checksums <span aria-hidden="true">↗</span></a>
       </div>
-    </div></section>
+      <div class="download-grid cascade">
+        <article class="card download-card">
+          <span class="icon-tile lg"><svg class="icon" aria-hidden="true"><use href="#i-mac"/></svg></span>
+          <p class="file-type">01 · .DMG</p>
+          <h3>macOS</h3>
+          <p>macOS 13 or newer. Move Muninn into Applications. The app is ad-hoc signed; macOS may ask you to approve it in Privacy &amp; Security.</p>
+          <a class="btn primary burst" href="https://github.com/behnambm/Muninn/releases/latest/download/Muninn.dmg"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download DMG</a>
+        </article>
+        <article class="card download-card">
+          <span class="icon-tile lg"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg></span>
+          <p class="file-type">02 · .APK</p>
+          <h3>Android</h3>
+          <p>Android 12 or newer. Install the APK and allow Nearby devices and SMS. Muninn does not need to be your default SMS app.</p>
+          <a class="btn primary burst" href="https://github.com/behnambm/Muninn/releases/latest/download/Muninn.apk"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download APK</a>
+        </article>
+      </div>
+    </section>
   </main>
 
-  <footer class="frame footer"><a class="brand" href="#top" aria-label="Muninn, back to top">Muninn <span class="brand-slash" aria-hidden="true">//</span></a><nav aria-label="Project links"><a href="https://github.com/behnambm/Muninn">Source</a><a href="https://github.com/behnambm/Muninn/blob/master/README.md">Install guide</a><a href="https://github.com/behnambm/Muninn/blob/master/docs/bluetooth-smoke-test.md">Bluetooth help</a><a href="https://github.com/behnambm/Muninn/blob/master/LICENSE">Noncommercial license</a></nav></footer>
+  <footer class="footer">
+    <div class="frame footer-inner">
+      <a class="brand" href="#top" aria-label="Muninn, back to top">
+        <span class="brand-mark"><svg class="mark" aria-hidden="true"><use href="#crow"/></svg></span>
+        <span>Muninn</span>
+      </a>
+      <nav aria-label="Project links">
+        <a href="https://github.com/behnambm/Muninn">Source</a>
+        <a href="https://github.com/behnambm/Muninn/blob/master/README.md">Install guide</a>
+        <a href="https://github.com/behnambm/Muninn/blob/master/docs/bluetooth-smoke-test.md">Bluetooth help</a>
+        <a href="https://github.com/behnambm/Muninn/blob/master/LICENSE">Noncommercial license</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>
